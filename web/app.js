@@ -6,8 +6,12 @@ const $ = (id) => document.getElementById(id);
 
 const STEPS = ["calibrate", "flex", "thumb", "summary"];
 
+const WIFI_MANUAL = "__wifi__";
+
 const app = {
   connected: false,
+  device: null,
+  link: null,
   step: "calibrate",
   done: new Set(),
   flex: { reps: [], running: false, target: 60, results: [] },
@@ -79,8 +83,9 @@ async function loadPorts() {
     const data = await api("/api/ports");
     const select = $("port-select");
     const current = select.value;
-    select.innerHTML = '<option value="">Auto-detect Pico</option>' +
-      data.ports.map((p) => `<option value="${escapeHtml(p.port)}">${escapeHtml(p.label)}</option>`).join("");
+    select.innerHTML = '<option value="">Auto-detect glove (USB, then Wi-Fi)</option>' +
+      data.ports.map((p) => `<option value="${escapeHtml(p.port)}">${escapeHtml(p.label)}</option>`).join("") +
+      `<option value="${WIFI_MANUAL}">Wi-Fi: type the glove address...</option>`;
     if ([...select.options].some((o) => o.value === current)) select.value = current;
   } catch {
     toast("Cannot reach the local server. Is start.bat running?", true);
@@ -96,8 +101,14 @@ $("connect-btn").addEventListener("click", async () => {
       await api("/api/disconnect", {});
       toast("Glove disconnected.");
     } else {
+      let port = $("port-select").value || null;
+      if (port === WIFI_MANUAL) {
+        const address = (prompt("Glove Wi-Fi address (shown by setup_pico.bat), for example 192.168.1.50:") || "").trim();
+        if (!address) return;
+        port = "wifi:" + address;
+      }
       btn.textContent = "Connecting...";
-      const data = await api("/api/connect", { port: $("port-select").value || null });
+      const data = await api("/api/connect", { port });
       toast("Connected: " + (data.description || "glove"));
     }
   } catch (error) {
@@ -109,10 +120,24 @@ $("connect-btn").addEventListener("click", async () => {
 });
 
 function updateConnection(status) {
-  if (status) app.connected = status.connected;
+  if (status) {
+    app.connected = status.connected;
+    app.device = status.device;
+    app.link = status.link;
+  }
+  if (!app.connected) app.device = null;
   const pill = $("conn-pill");
+  const via = { usb: " (USB)", wifi: " (Wi-Fi)", simulator: " (simulator)" }[app.link] || "";
   pill.className = "pill" + (app.connected ? " on" : "");
-  pill.textContent = app.connected ? "Glove connected" : "Not connected";
+  pill.textContent = app.connected ? "Glove connected" + via : "Not connected";
+  const dev = app.device;
+  $("flex-calib-warn").hidden = !(app.connected && dev && dev.calibrated === false);
+  let info = "";
+  if (app.connected && dev) {
+    info = app.link === "wifi" ? "Connected over Wi-Fi." :
+      dev.wifi_ip ? `Wi-Fi is ready too: next time you can connect without the cable (address ${escapeHtml(dev.wifi_ip)}).` : "";
+  }
+  $("link-info").innerHTML = info;
   $("connect-btn").textContent = app.connected ? "Disconnect" : "Connect glove";
   $("connect-btn").className = app.connected ? "btn secondary" : "btn";
   $("port-select").style.display = app.connected ? "none" : "";
@@ -147,11 +172,24 @@ function setGauge(fillId, textId, bend, target) {
   $(textId).textContent = bend + " %";
 }
 
+// Draw only the newest sample once per screen frame (no wasted work at 50 Hz).
+let latestSample = null;
+let drawPending = false;
 function showSample(msg) {
-  setGauge("cal-fill", "cal-text", msg.bend, 101);
-  setGauge("flex-fill", "flex-text", msg.bend, app.flex.target);
-  $("cal-touch").textContent = msg.touch ? "TOUCHED" : "not touched";
-  $("thumb-prompt").classList.toggle("touching", !!msg.touch);
+  latestSample = msg;
+  if (drawPending) return;
+  drawPending = true;
+  requestAnimationFrame(() => {
+    drawPending = false;
+    const s = latestSample;
+    if (app.step === "calibrate") setGauge("cal-fill", "cal-text", s.bend, 101);
+    if (app.step === "flex") setGauge("flex-fill", "flex-text", s.bend, app.flex.target);
+    $("cal-touch").textContent = s.touch ? "TOUCHED" : "not touched";
+    const pad = $("thumb-pad");
+    pad.textContent = s.touch ? "TOUCHED" : "not touched";
+    pad.classList.toggle("on", !!s.touch);
+    $("thumb-prompt").classList.toggle("touching", !!s.touch);
+  });
 }
 
 // ---------------------------------------------------------------- step 1: calibration
@@ -194,11 +232,19 @@ function setTarget(value) {
 }
 
 $("flex-start").addEventListener("click", async () => {
+  const fb = $("flex-feedback");
+  fb.className = "feedback";
+  fb.textContent = "Keep the finger straight... setting 0 %";
+  $("flex-start").disabled = true;
+  let data;
   try {
-    await api("/api/flex/start", { target: app.flex.target });
+    data = await api("/api/flex/start", { target: app.flex.target });
   } catch (error) {
+    $("flex-start").disabled = false;
+    fb.textContent = "Press Start and do your first repetition.";
     return toast(error.message, true);
   }
+  if (data.warning) toast(data.warning, true);
   app.flex.reps = [];
   app.flex.running = true;
   updateFlexStats();
@@ -252,7 +298,9 @@ $("thumb-start").addEventListener("click", async () => {
   app.thumb.running = true;
   $("thumb-trial").textContent = 0;
   $("thumb-total").textContent = app.thumb.total;
+  renderDots();
   updateThumbStats();
+  setPrompt("Get ready", "Open your hand", "", "open");
   $("thumb-start").disabled = true;
   $("thumb-stop").disabled = false;
 });
@@ -262,31 +310,68 @@ $("thumb-stop").addEventListener("click", async () => {
   finishThumb();
 });
 
-function setPrompt(text, cls = "") {
+// title = big text in the circle, sub = what to do, cls = colour, phase = highlighted guide step
+function setPrompt(title, sub = "", cls = "", phase = "") {
   const el = $("thumb-prompt");
-  el.textContent = text;
+  el.innerHTML = `<span class="prompt-title">${escapeHtml(title)}</span>` +
+    (sub ? `<span class="prompt-sub">${escapeHtml(sub)}</span>` : "");
   el.className = "prompt " + cls;
+  document.querySelectorAll("#thumb-guide li").forEach((li) => li.classList.toggle("active", li.dataset.phase === phase));
+}
+
+function reactionWord(ms) {
+  if (ms < 400) return "Excellent!";
+  if (ms < 700) return "Good!";
+  if (ms < 1200) return "OK.";
+  return "Keep practising.";
 }
 
 function onThumb(msg) {
   if (!app.thumb.running) return;
-  if (msg.stage === "wait") {
-    setPrompt("Wait...");
-    $("thumb-trial").textContent = msg.trial;
-  } else if (msg.stage === "open_hand") {
-    setPrompt("Open your hand", "early");
-  } else if (msg.stage === "early") {
-    setPrompt("Too early! Wait for green", "early");
-  } else if (msg.stage === "cue") {
-    setPrompt("Touch now!", "cue");
-  } else if (msg.stage === "result") {
-    app.thumb.trials.push(msg);
-    setPrompt(msg.success ? `${msg.reaction_ms} ms` : "Missed", msg.success ? "" : "early");
-    updateThumbStats();
-  } else if (msg.stage === "done") {
-    setPrompt("Well done!");
-    finishThumb();
+  if (msg.trial) $("thumb-trial").textContent = msg.trial;
+  switch (msg.stage) {
+    case "ready":
+      setPrompt("Get ready", "Open your hand", "", "open");
+      break;
+    case "open_hand":
+      setPrompt("Let go", "Take the thumb off the fingers to begin", "early", "open");
+      break;
+    case "wait":
+      setPrompt("Wait...", "Do not touch yet. Watch for green", "waiting", "wait");
+      break;
+    case "early":
+      setPrompt("Too early!", "Let go and wait for green", "early", "wait");
+      break;
+    case "cue":
+      setPrompt("TOUCH NOW!", "Thumb to a fingertip", "cue", "touch");
+      break;
+    case "touched":
+      setPrompt(`${msg.reaction_ms} ms`, reactionWord(msg.reaction_ms) + " Now let go", "hit", "release");
+      break;
+    case "result":
+      app.thumb.trials.push(msg);
+      if (msg.success) setPrompt(`${msg.reaction_ms} ms`, reactionWord(msg.reaction_ms), "hit", "");
+      else setPrompt("Missed", "Touch faster when it turns green", "early", "");
+      renderDots();
+      updateThumbStats();
+      break;
+    case "done":
+      setPrompt("Well done!", "Press Finish to see the summary", "hit", "");
+      finishThumb();
+      break;
   }
+}
+
+function renderDots() {
+  const trials = app.thumb.trials;
+  let html = "";
+  for (let i = 0; i < app.thumb.total; i++) {
+    const t = trials[i];
+    const cls = !t ? "" : t.success ? "ok" : "miss";
+    const title = !t ? "not done yet" : t.success ? t.reaction_ms + " ms" : "missed";
+    html += `<span class="dot ${cls}" title="${title}"></span>`;
+  }
+  $("thumb-dots").innerHTML = html;
 }
 
 function updateThumbStats() {
@@ -300,6 +385,7 @@ function updateThumbStats() {
 function finishThumb() {
   $("thumb-start").disabled = false;
   $("thumb-stop").disabled = true;
+  document.querySelectorAll("#thumb-guide li").forEach((li) => li.classList.remove("active"));
   app.thumb.running = false;
   if (!app.thumb.trials.length) return;
   app.thumb.results.push(...app.thumb.trials);
@@ -357,6 +443,7 @@ async function loadTutorials() {
 
 // ---------------------------------------------------------------- start
 setTarget(60);
+renderDots();
 updateConnection();
 goToStep("calibrate");
 loadPorts();

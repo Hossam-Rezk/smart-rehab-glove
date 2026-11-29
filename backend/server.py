@@ -2,11 +2,11 @@
 Smart Rehabilitation Glove - local web server.
 
 Start it with start.bat (or: python backend/server.py).
-It opens http://localhost:8000 in the browser. There, press
-"Connect glove" to connect to the Pico over USB.
+It opens http://localhost:8000 in the browser. There, choose the glove
+(USB, Wi-Fi or Simulator) and press "Connect glove".
 
 The server:
-  * talks to the Pico through the USB serial port (or a simulator),
+  * talks to the Pico through USB or Wi-Fi (or a simulator),
   * runs the AI repetition-quality model on the live flex data,
   * runs the thumb-touch reaction test,
   * pushes everything live to the website over a WebSocket.
@@ -17,8 +17,8 @@ import os
 import random
 import sys
 import threading
-import time
 import webbrowser
+from collections import deque
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -30,11 +30,12 @@ from pydantic import BaseModel
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ai import RepDetector, RepQualityModel  # noqa: E402
-from glove import SIMULATOR_PORT, SerialGlove, SimulatedGlove, find_pico_port, list_glove_ports  # noqa: E402
+from glove import discovery, find_pico_port, list_glove_ports, open_glove  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB_DIR = os.path.join(ROOT, "web")
 PORT = 8000
+
 
 def quiet_exception_handler(loop, context):
     """Hide a harmless Windows asyncio error printed when a browser tab
@@ -50,6 +51,9 @@ async def lifespan(_app):
     state.loop.set_exception_handler(quiet_exception_handler)
     state.touch_down_event = asyncio.Event()
     state.touch_up_event = asyncio.Event()
+    state.cue_event = asyncio.Event()
+    state.zero_event = asyncio.Event()
+    discovery.start()                  # listen for gloves announcing themselves on Wi-Fi
     yield
     if state.glove:
         state.glove.close()
@@ -64,19 +68,21 @@ class State:
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.glove = None
         self.device = None              # the "hello" message from the glove
-        self.clients = set()            # one asyncio.Queue per open browser tab
+        self.clients = set()            # one Client per open browser tab
         self.exercise = None            # None | "flex" | "thumb"
         self.target = 60
         self.detector = RepDetector()
         self.rep_count = 0
-        self.last_sample = None
         self.touch = 0
+        self.touch_down_t = 0           # Pico clock (ms) of the last touch / release
+        self.touch_up_t = 0
         self.touch_down_event = asyncio.Event()
         self.touch_up_event = asyncio.Event()
-        self.touch_down_at = 0.0
-        self.touch_up_at = 0.0
+        self.cue_event = asyncio.Event()
+        self.cue_t = None               # Pico clock (ms) when the CUE beep started
+        self.zero_event = asyncio.Event()
+        self.zero_result = None
         self.thumb_task = None
-        self.lock = threading.Lock()
 
 
 state = State()
@@ -85,10 +91,23 @@ state = State()
 # ------------------------------------------------------------
 # Messages to the browser
 # ------------------------------------------------------------
+class Client:
+    """One browser tab. Live samples are not queued: only the newest one is
+    kept, so a slow tab can never fall behind the glove."""
+
+    def __init__(self):
+        self.events = deque()
+        self.sample = None
+        self.wake = asyncio.Event()
+
+
 def broadcast(message):
-    for queue in list(state.clients):
-        if queue.qsize() < 500:
-            queue.put_nowait(message)
+    for client in list(state.clients):
+        if message.get("type") == "sample":
+            client.sample = message
+        elif len(client.events) < 200:
+            client.events.append(message)
+        client.wake.set()
 
 
 def status_message():
@@ -96,46 +115,66 @@ def status_message():
         "type": "status",
         "connected": bool(state.glove and state.glove.is_open),
         "description": state.glove.description if state.glove else None,
+        "link": state.glove.link if state.glove else None,
         "device": state.device,
         "exercise": state.exercise,
         "target": state.target,
     }
 
 
+def ticks_diff(a, b):
+    """a - b for Pico ticks_ms values (they wrap around every 2**30 ms)."""
+    return ((int(a) - int(b) + (1 << 29)) % (1 << 30)) - (1 << 29)
+
+
 # ------------------------------------------------------------
-# Messages from the glove (called from the serial thread)
+# Messages from the glove (called from the reader thread)
 # ------------------------------------------------------------
 def on_glove_message(message):
     if state.loop is not None:
         state.loop.call_soon_threadsafe(handle_glove_message, message)
 
 
+def set_touch(touch, t):
+    """Track the thumb pad. t is the Pico time of the change."""
+    if touch and not state.touch:
+        state.touch_down_t = t
+        state.touch_down_event.set()
+    elif state.touch and not touch:
+        state.touch_up_t = t
+        state.touch_up_event.set()
+    state.touch = touch
+
+
 def handle_glove_message(message):
     kind = message.get("type")
     if kind == "d":
         bend = int(message.get("b", 0))
-        touch = int(message.get("k", 0))
-        now = time.monotonic()
-        if touch and not state.touch:
-            state.touch_down_at = now
-            state.touch_down_event.set()
-        elif state.touch and not touch:
-            state.touch_up_at = now
-            state.touch_up_event.set()
-        state.touch = touch
-        state.last_sample = message
-        broadcast({"type": "sample", "t": message.get("t"), "bend": bend, "touch": touch})
-
+        t = int(message.get("t", 0))
+        set_touch(int(message.get("k", 0)), t)
+        broadcast({"type": "sample", "t": t, "bend": bend, "touch": state.touch})
         if state.exercise == "flex":
-            samples = state.detector.add(int(message.get("t", 0)), bend)
+            samples = state.detector.add(t, bend)
             if samples is not None:
                 state.rep_count += 1
-                result = model.analyse(samples, state.target)
-                result.update(type="rep", rep_index=state.rep_count)
-                broadcast(result)
+                asyncio.ensure_future(analyse_rep(samples, state.target, state.rep_count))
+    elif kind == "touch":                     # sent by the Pico the moment the pad changes
+        set_touch(int(message.get("k", 0)), int(message.get("t", 0)))
+    elif kind == "ack":
+        if message.get("cmd") == "CUE":
+            state.cue_t = message.get("t")
+            state.cue_event.set()
+    elif kind == "zero":
+        state.zero_result = message
+        state.zero_event.set()
     elif kind == "hello":
         state.device = message
         broadcast(status_message())
+    elif kind == "calib":
+        if message.get("stage") == "done" and state.device:
+            state.device["calibrated"] = True
+            broadcast(status_message())
+        broadcast(message)
     elif kind == "disconnected":
         stop_exercise()
         if state.glove:
@@ -144,8 +183,14 @@ def handle_glove_message(message):
         state.device = None
         broadcast({"type": "error", "message": message.get("reason", "Glove disconnected.")})
         broadcast(status_message())
-    else:
-        broadcast(message)          # calib, ack
+
+
+async def analyse_rep(samples, target, index):
+    """The AI model takes ~40 ms: run it in a worker thread so live data keeps flowing."""
+    result = await asyncio.to_thread(model.analyse, samples, target)
+    if state.exercise == "flex":
+        result.update(type="rep", rep_index=index)
+        broadcast(result)
 
 
 def send_to_glove(command):
@@ -163,9 +208,6 @@ def stop_exercise():
         state.glove.send("MODE IDLE")
 
 
-# ------------------------------------------------------------
-# Thumb touch test
-# ------------------------------------------------------------
 async def wait_for(event, timeout):
     try:
         await asyncio.wait_for(event.wait(), timeout)
@@ -174,44 +216,67 @@ async def wait_for(event, timeout):
         return False
 
 
+# ------------------------------------------------------------
+# Thumb touch test
+# ------------------------------------------------------------
 async def run_thumb_test(trials):
+    """Reaction test. Times come from the Pico clock (cue beep -> pad touched),
+    so USB / Wi-Fi delays are not counted as the patient's reaction time."""
+    def tell(stage, trial, **extra):
+        broadcast(dict(type="thumb", stage=stage, trial=trial, trials=trials, **extra))
+
     try:
-        for trial in range(1, trials + 1):
-            broadcast({"type": "thumb", "stage": "wait", "trial": trial, "trials": trials})
+        trial = 1
+        while trial <= trials:
+            tell("ready", trial)
             if state.touch:                                # hand must be open first
-                broadcast({"type": "thumb", "stage": "open_hand", "trial": trial})
+                tell("open_hand", trial)
                 state.touch_up_event.clear()
-                await wait_for(state.touch_up_event, 10)
+                await wait_for(state.touch_up_event, 15)
+                await asyncio.sleep(0.5)
 
             # random wait, so the patient cannot guess the moment
+            tell("wait", trial)
             for _ in range(4):
                 state.touch_down_event.clear()
-                touched_early = await wait_for(state.touch_down_event, random.uniform(1.5, 3.5))
-                if not touched_early:
+                early = await wait_for(state.touch_down_event, random.uniform(1.5, 3.5))
+                if not early:
                     break
-                broadcast({"type": "thumb", "stage": "early", "trial": trial})
+                tell("early", trial)
                 state.touch_up_event.clear()
                 if state.touch:
                     await wait_for(state.touch_up_event, 10)
+                await asyncio.sleep(1.0)
+                tell("wait", trial)
 
             state.touch_down_event.clear()
             state.touch_up_event.clear()
+            state.cue_event.clear()
+            state.cue_t = None
             send_to_glove("CUE")
-            cue_at = time.monotonic()
-            broadcast({"type": "thumb", "stage": "cue", "trial": trial})
+            tell("cue", trial)
+            await wait_for(state.cue_event, 1.0)
 
-            touched = await wait_for(state.touch_down_event, 3.0)
-            if not touched:
+            touched = await wait_for(state.touch_down_event, 3.3)
+            reaction_ms = None
+            if touched and state.cue_t is not None:
+                reaction_ms = ticks_diff(state.touch_down_t, state.cue_t)
+                if reaction_ms < 0:                        # touched just before the cue
+                    tell("early", trial)
+                    await asyncio.sleep(1.0)
+                    continue
+                if reaction_ms > 3000:
+                    touched = False
+            if not touched or reaction_ms is None:
                 result = {"success": False, "reaction_ms": None, "hold_ms": None}
             else:
-                reaction_ms = int((state.touch_down_at - cue_at) * 1000)
-                released = await wait_for(state.touch_up_event, 5.0)
-                end = state.touch_up_at if released else time.monotonic()
-                result = {"success": True, "reaction_ms": max(reaction_ms, 0),
-                          "hold_ms": int((end - state.touch_down_at) * 1000)}
-            result.update(type="thumb", stage="result", trial=trial, trials=trials)
-            broadcast(result)
-            await asyncio.sleep(1.0)
+                tell("touched", trial, reaction_ms=reaction_ms)
+                released = state.touch_up_event.is_set() or await wait_for(state.touch_up_event, 5.0)
+                hold_ms = ticks_diff(state.touch_up_t, state.touch_down_t) if released else 5000
+                result = {"success": True, "reaction_ms": reaction_ms, "hold_ms": max(hold_ms, 0)}
+            tell("result", trial, **result)
+            trial += 1
+            await asyncio.sleep(1.5)
         broadcast({"type": "thumb", "stage": "done"})
     except asyncio.CancelledError:
         pass
@@ -255,7 +320,7 @@ async def api_status():
 
 @app.get("/api/ports")
 async def api_ports():
-    return {"ports": list_glove_ports(), "auto": find_pico_port()}
+    return {"ports": await asyncio.to_thread(list_glove_ports), "auto": await asyncio.to_thread(find_pico_port)}
 
 
 @app.post("/api/connect")
@@ -265,23 +330,29 @@ async def api_connect(request: ConnectRequest):
         state.glove.close()
     state.glove = None
     state.device = None
-    port = request.port or find_pico_port()
+    port = request.port or await asyncio.to_thread(find_pico_port)
     if not port:
-        return error("No Pico found. Check the USB cable, close Thonny, and run setup_pico.bat once. "
+        return error("No glove found. For USB: check the cable, close Thonny, and run setup_pico.bat once. "
+                     "For Wi-Fi: switch the glove on and wait a few seconds, or type its address. "
                      "You can also choose \"Simulator\" to try the website without a glove.")
-    glove = SimulatedGlove(on_glove_message) if port == SIMULATOR_PORT else SerialGlove(port, on_glove_message)
     try:
+        glove = open_glove(port, on_glove_message)
         await asyncio.to_thread(glove.connect)
     except ConnectionError as exc:
         return error(str(exc))
     state.glove = glove
-    for _ in range(20):                        # wait up to 2 s for the glove to say hello
+    for i in range(30):                        # wait up to 3 s for the glove to say hello
         if state.device:
             break
+        if i and i % 5 == 0:
+            glove.send("HELLO")                # ask again (a Wi-Fi packet may have been lost)
         await asyncio.sleep(0.1)
     if not state.device:
         glove.close()
         state.glove = None
+        if glove.link == "wifi":
+            return error("The glove at {} did not answer. Check that it is switched on, on the same Wi-Fi "
+                         "network as this PC, and that Windows Firewall allows Python.".format(glove.host))
         return error("Opened {} but the glove did not answer. Run setup_pico.bat to install the glove "
                      "program, then unplug and plug the USB cable back in.".format(port))
     broadcast(status_message())
@@ -315,14 +386,22 @@ async def api_flex_start(request: FlexRequest):
         stop_exercise()
         state.target = max(10, min(100, request.target))
         send_to_glove("TARGET {}".format(state.target))
+        # Set 0 % = the finger as it is now (straight), so sensor drift never shows as a bend.
+        state.zero_event.clear()
+        state.zero_result = None
+        send_to_glove("ZERO")
+        await wait_for(state.zero_event, 2.0)
         send_to_glove("MODE FLEX")
     except ConnectionError as exc:
         return error(str(exc))
+    warning = None
+    if state.zero_result and not state.zero_result.get("ok"):
+        warning = state.zero_result.get("reason")
     state.detector.reset()
     state.rep_count = 0
     state.exercise = "flex"
     broadcast(status_message())
-    return {"ok": True}
+    return {"ok": True, "warning": warning}
 
 
 @app.post("/api/thumb/start")
@@ -348,17 +427,23 @@ async def api_stop():
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
-    queue = asyncio.Queue()
-    state.clients.add(queue)
-    queue.put_nowait(status_message())
+    client = Client()
+    state.clients.add(client)
+    client.events.append(status_message())
+    client.wake.set()
     try:
         while True:
-            message = await queue.get()
-            await websocket.send_json(message)
+            await client.wake.wait()
+            client.wake.clear()
+            while client.events:
+                await websocket.send_json(client.events.popleft())
+            if client.sample is not None:
+                sample, client.sample = client.sample, None
+                await websocket.send_json(sample)
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
-        state.clients.discard(queue)
+        state.clients.discard(client)
 
 
 app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

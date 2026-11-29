@@ -5,3 +5,6 @@ venv/
 # The Kaggle dataset is used locally for training only - never commit it.
 *.csv
 data/
+
+# Wi-Fi name and password for the glove (made by setup_pico.bat) - never commit.
+pico/wifi_config.py

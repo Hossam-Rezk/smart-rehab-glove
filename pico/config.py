@@ -1,11 +1,11 @@
 # ============================================================
 #  PRJ-020 Smart Rehabilitation Glove  -  config.py
-#  Settings for the Raspberry Pi Pico 2 W (USB version).
+#  Settings for the Raspberry Pi Pico 2 W.
 #
 #  You normally do not need to change anything here.
-#  The glove talks to the PC through the USB cable, so there
-#  is no Wi-Fi setup. Run setup_pico.bat to copy this file
-#  and main.py to the Pico.
+#  The glove talks to the PC through the USB cable and, if you
+#  entered a Wi-Fi network in setup_pico.bat, also over Wi-Fi.
+#  The Wi-Fi name and password are kept in wifi_config.py.
 # ============================================================
 
 DEVICE_ID = "PRJ-020-GLOVE-01"     # name shown on the website
@@ -33,10 +33,14 @@ RGB_BRIGHTNESS = 50                # 0-100
 # ------------------------------------------------------------
 FLEX_RESISTOR_OHMS = 47000         # fixed resistor in the voltage divider
 CALIBRATION_SECONDS = 3            # how long each pose is held
+ZERO_MS = 400                      # "set 0 %" averaging time at exercise start
 
-# Used until the first calibration from the website.
+# Used until the first calibration (calibration is saved on the Pico).
 FLEX_RAW_FLAT = 42000              # finger straight
 FLEX_RAW_BENT = 22000              # finger fully bent
+
+FLEX_SMOOTHING = 0.3               # 0-1, lower = smoother but slower
+FLEX_DEADBAND_PERCENT = 3          # readings below this show as 0 %
 
 # ------------------------------------------------------------
 # Exercise feedback (the website can change the target)
@@ -51,3 +55,10 @@ FLASH_ON_TOUCH = True
 # Timing
 # ------------------------------------------------------------
 STREAM_INTERVAL_MS = 20            # 50 readings per second to the PC
+
+# ------------------------------------------------------------
+# Wi-Fi (only used when wifi_config.py exists on the Pico)
+# ------------------------------------------------------------
+WIFI_HOSTNAME = "rehab-glove"
+WIFI_UDP_PORT = 4210               # the PC sends commands here
+WIFI_DISCOVERY_PORT = 4211         # the glove announces itself here

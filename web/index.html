@@ -30,7 +30,8 @@
     <h1>Calibrate the glove</h1>
     <p class="lead" id="cal-msg">Press Start, then follow the beeps: <b>1 beep</b> keep the finger flat, <b>2 beeps</b> bend it fully, <b>3 beeps</b> done.</p>
     <div class="gauge"><div class="fill" id="cal-fill"></div><div class="text" id="cal-text">0 %</div></div>
-    <div class="gauge-legend"><span>flat</span><span>Thumb pad: <b id="cal-touch">not touched</b></span><span>fully bent</span></div>
+    <div class="gauge-legend"><span>0 % straight</span><span>Thumb pad: <b id="cal-touch">not touched</b></span><span>100 % fully bent</span></div>
+    <p class="link-info" id="link-info"></p>
     <div class="actions">
       <button id="cal-btn" class="btn big">Start calibration</button>
       <button class="btn big secondary next-btn" data-next="flex">Next &rarr;</button>
@@ -41,12 +42,15 @@
   <!-- Step 2: finger bend -->
   <div class="step-panel card" id="step-flex">
     <h1>Finger Bend</h1>
-    <p class="lead">Bend the middle finger past the black line, hold, then straighten slowly. Repeat about 10 times.</p>
+    <p class="lead">Bend the middle finger past the black line, hold, then straighten slowly. Repeat about 10 times.
+      <br><b>0 %</b> = finger straight, <b>100 %</b> = fully bent. Keep the finger straight when you press Start: that position becomes 0 %.</p>
+    <p class="notice warn" id="flex-calib-warn" hidden>The glove is not calibrated yet, so the percentages may be off. Do step 1 (Calibrate) first for best results.</p>
     <div class="row target-row">
       <label for="flex-target">Target: <b id="flex-target-value">60</b> %</label>
       <input type="range" id="flex-target" min="20" max="95" step="5" value="60">
     </div>
     <div class="gauge big-gauge"><div class="fill" id="flex-fill"></div><div class="target" id="flex-target-line"></div><div class="text" id="flex-text">0 %</div></div>
+    <div class="gauge-legend"><span>0 % straight</span><span>100 % fully bent</span></div>
     <div id="flex-feedback" class="feedback">Press Start and do your first repetition.</div>
     <p class="counts"><b id="flex-reps">0</b> reps &middot; <b id="flex-good">0</b> good &middot; best <b id="flex-best">0 %</b></p>
     <div class="actions">
@@ -60,9 +64,17 @@
   <!-- Step 3: thumb touch -->
   <div class="step-panel card" id="step-thumb">
     <h1>Thumb Touch</h1>
-    <p class="lead">Keep the hand open. When the circle turns <b>green</b> and the glove beeps, touch the thumb to a fingertip as fast as you can.</p>
-    <div id="thumb-prompt" class="prompt">Press Start</div>
-    <p class="counts">Trial <b id="thumb-trial">0</b> of <b id="thumb-total">10</b> &middot; average <b id="thumb-avg">-</b> &middot; success <b id="thumb-rate">-</b></p>
+    <p class="lead">A reaction test: touch your thumb pad to a fingertip as soon as the glove tells you.</p>
+    <ol class="thumb-guide" id="thumb-guide">
+      <li data-phase="open"><span class="num">1</span><div><b>Open your hand</b><small>Thumb away from the fingers. The glove light is blue.</small></div></li>
+      <li data-phase="wait"><span class="num">2</span><div><b>Wait for GREEN</b><small>Do not touch yet. The wait is random.</small></div></li>
+      <li data-phase="touch"><span class="num">3</span><div><b>Touch fast!</b><small>When the circle turns green and the glove beeps, press the thumb pad to a fingertip.</small></div></li>
+      <li data-phase="release"><span class="num">4</span><div><b>Let go</b><small>Open the hand again for the next try.</small></div></li>
+    </ol>
+    <div id="thumb-prompt" class="prompt"><span class="prompt-title">Press Start</span><span class="prompt-sub">10 tries, about 1 minute</span></div>
+    <p class="pad-state">Thumb pad: <span id="thumb-pad" class="pad-dot">not touched</span></p>
+    <div class="trial-dots" id="thumb-dots"></div>
+    <p class="counts">Try <b id="thumb-trial">0</b> of <b id="thumb-total">10</b> &middot; average reaction <b id="thumb-avg">-</b> &middot; success <b id="thumb-rate">-</b></p>
     <div class="actions">
       <button id="thumb-start" class="btn big">Start</button>
       <button id="thumb-stop" class="btn big danger" disabled>Stop</button>

@@ -248,3 +248,49 @@ dialog .actions { justify-content: flex-end; }
   .stepper li { min-width: calc(50% - 4px); }
   .actions .next-btn { margin-left: 0; }
 }
+
+/* ================= thumb guide ================= */
+.thumb-guide {
+  list-style: none; padding: 0; margin: 0 0 8px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px;
+}
+.thumb-guide li {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 10px; color: var(--muted); transition: all 0.15s;
+}
+.thumb-guide .num {
+  width: 26px; height: 26px; border-radius: 50%; background: #eef1f5; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
+}
+.thumb-guide b { display: block; color: var(--text); font-size: 14px; }
+.thumb-guide small { display: block; font-size: 12px; line-height: 1.35; }
+.thumb-guide li.active { border-color: var(--primary); background: var(--primary-soft); }
+.thumb-guide li.active .num { background: var(--primary); color: #fff; }
+.thumb-guide li[data-phase="touch"].active { border-color: var(--good); background: var(--good-soft); }
+.thumb-guide li[data-phase="touch"].active .num { background: var(--good); }
+
+.prompt { flex-direction: column; gap: 6px; padding: 18px; }
+.prompt-title { font-size: 28px; line-height: 1.1; }
+.prompt-sub { font-size: 14px; font-weight: 600; opacity: 0.85; }
+.prompt.waiting { background: #fff7d6; color: #92400e; }
+.prompt.cue { background: var(--good); color: #fff; transform: scale(1.06); }
+.prompt.hit { background: var(--primary-soft); color: var(--primary); }
+.prompt { transition: background 0.1s, transform 0.1s; }
+
+.pad-state { text-align: center; margin: 4px 0; color: var(--muted); font-size: 14px; }
+.pad-dot { font-weight: 700; color: var(--muted); }
+.pad-dot::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  background: #cbd2db; margin-right: 6px; vertical-align: -1px;
+}
+.pad-dot.on { color: var(--good); }
+.pad-dot.on::before { background: var(--good); }
+
+.trial-dots { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; }
+.trial-dots .dot { width: 14px; height: 14px; border-radius: 50%; background: #e5e9ef; }
+.trial-dots .dot.ok { background: var(--good); }
+.trial-dots .dot.miss { background: var(--bad); }
+
+.link-info { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+.notice[hidden] { display: none; }
+.gauge .fill { transition: width 0.05s linear, background 0.2s; }
