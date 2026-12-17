@@ -3,9 +3,10 @@
 #  Settings for the Raspberry Pi Pico 2 W.
 #
 #  You normally do not need to change anything here.
-#  The glove talks to the PC through the USB cable and, if you
-#  entered a Wi-Fi network in setup_pico.bat, also over Wi-Fi.
-#  The Wi-Fi name and password are kept in wifi_config.py.
+#  The glove talks to the website through the USB cable and, if
+#  you entered a Wi-Fi network in setup_pico.bat, also over
+#  Wi-Fi (through the cloud relay below).
+#  The Wi-Fi name, password and pairing code are in wifi_config.py.
 # ============================================================
 
 DEVICE_ID = "PRJ-020-GLOVE-01"     # name shown on the website
@@ -30,17 +31,20 @@ RGB_BRIGHTNESS = 50                # 0-100
 
 # ------------------------------------------------------------
 # Flex sensor
+#   0 % = finger straight, 100 % = fully bent. The website's
+#   "Calibrate" step measures both positions and saves them on
+#   the glove (calib.json), whichever way the divider is wired.
 # ------------------------------------------------------------
-FLEX_RESISTOR_OHMS = 47000         # fixed resistor in the voltage divider
-CALIBRATION_SECONDS = 3            # how long each pose is held
-ZERO_MS = 400                      # "set 0 %" averaging time at exercise start
+FLEX_RAW_FLAT = 42000              # used only until the first calibration
+FLEX_RAW_BENT = 22000
+FLEX_MIN_SPAN = 1500               # straight and bent must differ by at least this
+FLEX_SMOOTHING_MS = 30             # low-pass time constant (light smoothing)
+FLEX_DEADBAND_PERCENT = 2          # readings below this show as 0 %
 
-# Used until the first calibration (calibration is saved on the Pico).
-FLEX_RAW_FLAT = 42000              # finger straight
-FLEX_RAW_BENT = 22000              # finger fully bent
-
-FLEX_SMOOTHING = 0.3               # 0-1, lower = smoother but slower
-FLEX_DEADBAND_PERCENT = 3          # readings below this show as 0 %
+# ------------------------------------------------------------
+# Touch pad
+# ------------------------------------------------------------
+TOUCH_DEBOUNCE_MS = 8              # the pad must be stable this long to count
 
 # ------------------------------------------------------------
 # Exercise feedback (the website can change the target)
@@ -54,11 +58,15 @@ FLASH_ON_TOUCH = True
 # ------------------------------------------------------------
 # Timing
 # ------------------------------------------------------------
-STREAM_INTERVAL_MS = 20            # 50 readings per second to the PC
+SAMPLE_INTERVAL_MS = 10            # 100 readings per second
+RELAY_BATCH_MS = 50                # Wi-Fi: send a batch every 50 ms during an exercise
+RELAY_IDLE_BATCH_MS = 200          # ... and every 200 ms otherwise (saves the cloud quota)
 
 # ------------------------------------------------------------
-# Wi-Fi (only used when wifi_config.py exists on the Pico)
+# Wi-Fi cloud relay (Supabase Realtime). Only used when
+# wifi_config.py exists on the Pico. These are PUBLIC values
+# (the same "publishable" key the website uses), not secrets.
 # ------------------------------------------------------------
 WIFI_HOSTNAME = "rehab-glove"
-WIFI_UDP_PORT = 4210               # the PC sends commands here
-WIFI_DISCOVERY_PORT = 4211         # the glove announces itself here
+RELAY_HOST = "YOUR-PROJECT-REF.supabase.co"
+RELAY_KEY = "YOUR-PUBLISHABLE-KEY"
