@@ -8,7 +8,7 @@ accident or injury:
 2. **Thumb Touch.** A touch pad on the thumb measures how fast and how
    reliably the patient can touch the thumb to a fingertip.
 
-The website runs online (Vercel). The glove (Raspberry Pi Pico 2 W) connects
+The website runs online at **https://smart-rehab-glove-sigma.vercel.app** (Vercel). The glove (Raspberry Pi Pico 2 W) connects
 to it **by USB cable** or **over Wi-Fi**, and results are saved in Supabase.
 
 > This tool supports rehabilitation exercises. It does not replace advice from
@@ -163,7 +163,12 @@ python -m pytest tests -q
 ```
 
 On Vercel the project root directory is `web/`, and the two `VITE_SUPABASE_*`
-variables must be set (both are public values, protected by RLS).
+variables must be set (both are public values, protected by RLS). Until the
+Vercel account is linked to GitHub, production is deployed with
+[`deploy/vercel-bootstrap/`](deploy/vercel-bootstrap): its build downloads a pinned commit of this
+public repo, runs the tests and builds it. To ship a new version, update `SHA=`
+in `build.sh` and redeploy those two files. Once Vercel is linked to GitHub,
+pushes deploy automatically and the bootstrap is no longer needed.
 
 ---
 

@@ -121,3 +121,22 @@ is already part of the stack, so it adds no new account.
 | L9 | Noted in README | PDFs not regenerated |
 
 Found during the live test: a start-up error on Wi-Fi was swallowed (`except Exception: wifi = None`), so a misconfigured glove failed silently. Now `hello` reports `wifi_error`.
+
+## 5. Live verification (production)
+
+URL: https://smart-rehab-glove-sigma.vercel.app (Vercel deployment `dpl_H8r71WV4YNi4qdKk5UsYQQZDcTv5`, READY; the build ran
+`npm ci`, 12 tests and `vite build`; model SHA-256 `23c1e9c3…0623` served = repo). Supabase project `smart-rehab-glove`
+(`xknunhydfjipeaqiwsuk`, org "Hossam" in the "Hossam2" account). Security advisor: 0 findings.
+
+`node web/test/e2e/run.mjs --url https://smart-rehab-glove-sigma.vercel.app --link <usb|wifi|demo>` (Chromium, real firmware
+as the simulated glove, 0 console errors on every path):
+
+| Link | Connect | Delay median / p95 | Round trip | Touch event | Rate | Calibrated straight / bent | Saved |
+|---|---|---|---|---|---|---|---|
+| USB (mocked Web Serial → firmware) | 89 ms | 1 / 2 ms | 2 ms | 9 ms | 100 Hz | 0 % / 100 % | yes |
+| Wi-Fi (live Supabase relay) | 622 ms | 67 / 90 ms | 82 ms | 51 ms | 98 Hz | 0 % / 100 % | yes |
+| Demo | 77 ms | 2 / 4 ms | 4 ms | 2 ms | 101 Hz | 0 % / – | yes |
+
+Rows in Supabase after these runs: usb 1 session / 1,328 readings; wifi 2 / 2,628; demo 1 / 1,423, with reps, thumb trials and
+calibrations. The USB numbers exclude the real cable, and the Wi-Fi numbers are from this cloud sandbox to eu-central-1. Real
+numbers need the hardware: see docs/HARDWARE_TEST_CHECKLIST.md.
