@@ -73,10 +73,7 @@ class Relay:
         """Blocking: DNS + TLS + WebSocket upgrade + channel join (about 1-3 s)."""
         self.close()
         try:
-            addr = socket.getaddrinfo(self.host, 443, 0, socket.SOCK_STREAM)[0][-1]
-            raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            raw.settimeout(timeout_s)
-            raw.connect(addr)
+            raw = self._tcp(timeout_s)
             if MICROPYTHON:
                 # The Pico has no certificate store: the link is encrypted but the
                 # server certificate is not checked (see AUDIT.md M9).
@@ -122,6 +119,31 @@ class Relay:
             self.error = "{}: {}".format(type(e).__name__, e)
             self.close()
             return False
+
+    def _tcp(self, timeout_s):
+        proxy = None
+        if not MICROPYTHON:                  # on a PC, honour HTTPS_PROXY (CONNECT tunnel)
+            import os
+            proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+        if proxy:
+            hostport = proxy.split("://", 1)[-1].split("/", 1)[0].rsplit("@", 1)[-1]
+            phost, pport = hostport.rsplit(":", 1)
+            raw = socket.create_connection((phost, int(pport)), timeout_s)
+            raw.sendall("CONNECT {0}:443 HTTP/1.1\r\nHost: {0}:443\r\n\r\n".format(self.host).encode())
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = raw.recv(256)
+                if not chunk:
+                    raise OSError("proxy closed")
+                head += chunk
+            if b" 200" not in head.split(b"\r\n", 1)[0]:
+                raise OSError("proxy refused: " + head.split(b"\r\n", 1)[0].decode())
+            return raw
+        addr = socket.getaddrinfo(self.host, 443, 0, socket.SOCK_STREAM)[0][-1]
+        raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        raw.settimeout(timeout_s)
+        raw.connect(addr)
+        return raw
 
     def close(self):
         if self.sock is not None:

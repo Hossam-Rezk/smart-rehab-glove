@@ -101,12 +101,12 @@ is already part of the stack, so it adds no new account.
 |---|---|---|
 | C1 | Fixed | `backend/` removed. All logic is in `web/src/` (static Vite build, 49 KB JS gzip 17 KB) |
 | C2 | Fixed | `web/src/transports/serial.js`. e2e (`web/test/e2e/run.mjs --link usb`) with the real firmware: connect 85 ms, unplug → "Retrying…" → "Connected" automatically |
-| C3 | Fixed in code, waiting on the Supabase project | `pico/relay.py` + `web/src/transports/relay.js`. Live relay test runs once the project exists |
-| C4 | Fixed in code, waiting on the Supabase project | `supabase/migrations/20261217120000_init.sql`, `web/src/db.js`. RLS checked on local Postgres 16 (`supabase/tests/rls_test.sql`): cross-device reads, writes, updates and deletes are all refused |
+| C3 | Fixed | `pico/relay.py` + `web/src/transports/relay.js`. Live e2e on Supabase project `smart-rehab-glove` (`run.mjs --link wifi`, real firmware as the virtual glove): connect 723 ms; delay median 75 ms, p95 103 ms; round trip 98 ms; touch 60 ms; 97.5 Hz |
+| C4 | Fixed | Migration applied to `xknunhydfjipeaqiwsuk`. Security advisor: 0 findings. Performance advisor: only `unused_index` (INFO, empty database). After the Wi-Fi e2e: 1 session, 1,298 readings, 3 rep results, 3 thumb results, 1 calibration. RLS cross-device attacks refused (`supabase/tests/rls_test.sql`) |
 | C5 | Fixed | `training/export_model.py`: 100 % label agreement, max probability difference 0.0 vs scikit-learn. `npm test`: JS features match Python to 1e-9 on 200 fixtures |
 | H1 | Fixed | `tests/test_firmware.py::test_calibration_straight_is_zero_any_wiring[0/1]`. e2e with inverted wiring: before calibration the gauge says "not calibrated" (it used to show 82 % for a straight finger), after: straight 0 %, bent 100 % |
 | H2 | Fixed | `FlexSensor.read(now)` uses `alpha = dt/(dt+30 ms)` on a fixed 100 Hz tick |
-| H3 | Fixed | `tests/compare_firmware.py`, 6 touches with 6 ms contact bounce: **baseline 22 touch events → now 6** |
+| H3 | Fixed | `tests/compare_firmware.py`, 6 touches with 6 ms contact bounce: **baseline 16–22 touch events (varies run to run) → now exactly 6** |
 | H4 | Fixed | `web/src/thumb.js`: CUE re-sent with an id until acked; fallback timing marked `approx` |
 | H5 | Fixed | Header "Delay" chip. USB e2e: median 1–2 ms, p95 2 ms, RTT 2–3 ms, touch event 9–10 ms (8 ms of it is the debounce) |
 | H6 | Fixed | `training/requirements.txt` |
@@ -119,3 +119,5 @@ is already part of the stack, so it adds no new account.
 | M10 | Fixed | `npm test` (12), `pytest tests` (7), e2e script, `.github/workflows/ci.yml` |
 | L1–L8 | Fixed | — |
 | L9 | Noted in README | PDFs not regenerated |
+
+Found during the live test: a start-up error on Wi-Fi was swallowed (`except Exception: wifi = None`), so a misconfigured glove failed silently. Now `hello` reports `wifi_error`.

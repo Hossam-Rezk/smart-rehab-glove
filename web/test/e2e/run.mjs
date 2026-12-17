@@ -76,7 +76,8 @@ const FAKE_SERIAL = `
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
-  const browser = await playwright.chromium.launch();
+  const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" } : undefined;
+  const browser = await playwright.chromium.launch(proxy ? { proxy } : {});
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
   page.on("console", (m) => m.type() === "error" && report.errors.push(m.text()));
   page.on("pageerror", (e) => report.errors.push(String(e)));

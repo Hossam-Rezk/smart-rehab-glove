@@ -3,7 +3,13 @@ under tools/fake_pico.py and measures touch bounce handling and flex direction.
 
     python tests/compare_firmware.py
 """
-import json, os, subprocess, sys, tempfile, threading, time
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -26,9 +32,20 @@ def run(rev, env_extra, script):
     p = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "fake_pico.py")], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, text=True, env=env, bufsize=1)
     msgs = []
-    threading.Thread(target=lambda: [msgs.append(json.loads(l)) for l in p.stdout if l.startswith("{")], daemon=True).start()
-    send = lambda c: (p.stdin.write(c + "\n"), p.stdin.flush())
-    hold = lambda h: json.dump({"hold": h}, open(control, "w"))
+    def reader():
+        for line in p.stdout:
+            if line.startswith("{"):
+                msgs.append(json.loads(line))
+
+    def send(command):
+        p.stdin.write(command + "\n")
+        p.stdin.flush()
+
+    def hold(percent):
+        with open(control, "w") as f:
+            json.dump({"hold": percent}, f)
+
+    threading.Thread(target=reader, daemon=True).start()
     try:
         time.sleep(1.0)
         return script(send, hold, msgs)
@@ -49,9 +66,11 @@ def bounce_test(send, hold, msgs):
 
 
 def inverted_flex_test(send, hold, msgs):
-    hold(0); time.sleep(0.8)
+    hold(0)
+    time.sleep(0.8)
     straight = [m["b"] for m in msgs if m.get("type") == "d"][-20:]
-    hold(80); time.sleep(0.8)
+    hold(80)
+    time.sleep(0.8)
     bent = [m["b"] for m in msgs if m.get("type") == "d"][-20:]
     return {"straight_%": max(straight), "bent_80%_shows": round(sum(bent) / len(bent))}
 

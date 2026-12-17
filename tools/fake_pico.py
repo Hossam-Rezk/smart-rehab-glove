@@ -17,7 +17,6 @@ The simulated patient:
 Control file (optional, env FAKE_PICO_CONTROL): JSON such as {"hold": 100}.
 """
 import json
-import math
 import os
 import queue
 import random
@@ -226,6 +225,7 @@ class WLAN:
 def main():
     args = sys.argv[1:]
     stdin = StdinQueue()
+    import socket, ssl, selectors  # noqa: F401,E401  - load the real modules before "select" is replaced
     fake_select = types.ModuleType("select")
     fake_select.POLLIN = 1
     fake_select.poll = lambda: Poller(stdin)
@@ -251,6 +251,19 @@ def main():
         wifi_config = types.ModuleType("wifi_config")
         wifi_config.WIFI_SSID, wifi_config.WIFI_PASSWORD, wifi_config.WIFI_PAIR_CODE = "simulated", "", code
         sys.modules["wifi_config"] = wifi_config
+        import relay  # noqa: E402  (pico/relay.py) - log relay events to stderr
+
+        def logged(name):
+            original = getattr(relay.Relay, name)
+
+            def wrapper(self, *a, **k):
+                result = original(self, *a, **k)
+                if name == "connect" or not self.connected:
+                    print("[relay] {} -> {} {}".format(name, result, self.error), file=sys.stderr, flush=True)
+                return result
+            setattr(relay.Relay, name, wrapper)
+        for n in ("connect", "send"):
+            logged(n)
     else:
         sys.modules["wifi_config"] = None       # "import wifi_config" -> ImportError, like a USB-only glove
 

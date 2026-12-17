@@ -380,14 +380,18 @@ def main():
     usb = UsbCommandReader()
 
     wifi = None
+    wifi_error = None
     pair_code = None
     if wifi_config is not None and getattr(wifi_config, "WIFI_SSID", ""):
         pair_code = getattr(wifi_config, "WIFI_PAIR_CODE", None)
-        if pair_code:
+        if not pair_code:
+            wifi_error = "no pairing code: run setup_pico.bat again"
+        else:
             try:
                 wifi = WifiManager(wifi_config.WIFI_SSID, getattr(wifi_config, "WIFI_PASSWORD", ""), pair_code)
-            except Exception:
+            except Exception as e:                 # keep USB working, but say why Wi-Fi is off
                 wifi = None
+                wifi_error = "{}: {}".format(type(e).__name__, e)
     link = Link(wifi)
 
     buzzer.beep(1, on_ms=60)                   # "I am alive" chirp
@@ -406,7 +410,8 @@ def main():
                     "mode": state["mode"], "raw_flat": flex.raw_flat, "raw_bent": flex.raw_bent,
                     "rate_hz": 1000 // config.SAMPLE_INTERVAL_MS,
                     "wifi_ip": wifi.ip if wifi else None, "wifi_ssid": wifi.ssid if wifi else None,
-                    "relay": bool(wifi and wifi.online), "pair_code": pair_code})
+                    "relay": bool(wifi and wifi.online), "pair_code": pair_code,
+                    "wifi_error": wifi_error or (wifi.relay.error if wifi and not wifi.online else None)})
 
     def ack(cmd, cid, **extra):
         message = {"type": "ack", "cmd": cmd, "t": time.ticks_ms()}
