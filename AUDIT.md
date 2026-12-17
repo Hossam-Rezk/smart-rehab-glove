@@ -94,3 +94,28 @@ Why a relay for Wi-Fi: an HTTPS page can only talk to `https://`/`wss://` endpoi
 a home LAN has neither, and browsers block private-network requests from public sites. Making the Pico the *client* of
 a public `wss://` service avoids all of that, works through any router and NAT, and needs no app on the PC. Supabase Realtime
 is already part of the stack, so it adds no new account.
+
+## 4. Fix status (branch `claude/serene-cray-881mbc`)
+
+| # | Status | Evidence |
+|---|---|---|
+| C1 | Fixed | `backend/` removed. All logic is in `web/src/` (static Vite build, 49 KB JS gzip 17 KB) |
+| C2 | Fixed | `web/src/transports/serial.js`. e2e (`web/test/e2e/run.mjs --link usb`) with the real firmware: connect 85 ms, unplug → "Retrying…" → "Connected" automatically |
+| C3 | Fixed in code, waiting on the Supabase project | `pico/relay.py` + `web/src/transports/relay.js`. Live relay test runs once the project exists |
+| C4 | Fixed in code, waiting on the Supabase project | `supabase/migrations/20261217120000_init.sql`, `web/src/db.js`. RLS checked on local Postgres 16 (`supabase/tests/rls_test.sql`): cross-device reads, writes, updates and deletes are all refused |
+| C5 | Fixed | `training/export_model.py`: 100 % label agreement, max probability difference 0.0 vs scikit-learn. `npm test`: JS features match Python to 1e-9 on 200 fixtures |
+| H1 | Fixed | `tests/test_firmware.py::test_calibration_straight_is_zero_any_wiring[0/1]`. e2e with inverted wiring: before calibration the gauge says "not calibrated" (it used to show 82 % for a straight finger), after: straight 0 %, bent 100 % |
+| H2 | Fixed | `FlexSensor.read(now)` uses `alpha = dt/(dt+30 ms)` on a fixed 100 Hz tick |
+| H3 | Fixed | `tests/compare_firmware.py`, 6 touches with 6 ms contact bounce: **baseline 22 touch events → now 6** |
+| H4 | Fixed | `web/src/thumb.js`: CUE re-sent with an id until acked; fallback timing marked `approx` |
+| H5 | Fixed | Header "Delay" chip. USB e2e: median 1–2 ms, p95 2 ms, RTT 2–3 ms, touch event 9–10 ms (8 ms of it is the debounce) |
+| H6 | Fixed | `training/requirements.txt` |
+| M1, M2, M3, M5 | Fixed (removed with the old design) | — |
+| M4 | Fixed | Stream **50 Hz → 100 Hz** (measured: 50.1 → 100.1 Hz). Relay batches 50/200 ms |
+| M6 | Fixed | Target beep `force=True` |
+| M7 | Fixed | `web/src/glove.js` status machine |
+| M8 | Fixed | `requirements.txt` = `mpremote` only |
+| M9 | Documented | See README |
+| M10 | Fixed | `npm test` (12), `pytest tests` (7), e2e script, `.github/workflows/ci.yml` |
+| L1–L8 | Fixed | — |
+| L9 | Noted in README | PDFs not regenerated |
