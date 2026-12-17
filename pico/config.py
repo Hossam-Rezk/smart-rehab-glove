@@ -68,5 +68,5 @@ RELAY_IDLE_BATCH_MS = 200          # ... and every 200 ms otherwise (saves the c
 # (the same "publishable" key the website uses), not secrets.
 # ------------------------------------------------------------
 WIFI_HOSTNAME = "rehab-glove"
-RELAY_HOST = "YOUR-PROJECT-REF.supabase.co"
-RELAY_KEY = "YOUR-PUBLISHABLE-KEY"
+RELAY_HOST = "xknunhydfjipeaqiwsuk.supabase.co"
+RELAY_KEY = "sb_publishable_J7ixTYaonm4gLp4wtNeFjA_AfcOYqqF"
