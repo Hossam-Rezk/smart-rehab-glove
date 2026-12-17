@@ -219,6 +219,12 @@ glove.addEventListener("touch", () => {
 
 function setGauge(fillId, textId, bend, target) {
   const fill = $(fillId);
+  if (!glove.cal.calibrated && !glove.zero) {
+    // Before calibration the direction of the sensor is unknown: don't show a misleading number.
+    fill.style.width = "0%";
+    $(textId).textContent = "not calibrated";
+    return;
+  }
   fill.style.width = bend + "%";
   fill.className = "fill" + (bend >= target ? " ok" : bend > 30 ? " mid" : "");
   $(textId).textContent = bend + " %";

@@ -28,12 +28,13 @@ import time
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PICO = os.path.join(ROOT, "pico")
+PICO = os.environ.get("FAKE_PICO_SRC") or os.path.join(ROOT, "pico")   # FAKE_PICO_SRC: run another firmware copy
 
 # Simulated divider: straight = 40000, fully bent = 20000 (falls when bending), like the real glove.
 RAW_STRAIGHT = 40000
 RAW_BENT = 20000
 INVERTED = os.environ.get("FAKE_PICO_INVERTED") == "1"   # simulate the divider wired the other way
+BOUNCE_MS = float(os.environ.get("FAKE_PICO_BOUNCE_MS", "0"))   # contact chatter after each pad edge
 
 
 # ------------------------------------------------------------ MicroPython time functions
@@ -100,7 +101,13 @@ class Patient:
         if self.touch_at is not None and now >= self.touch_at:
             self.touch_until = now + random.uniform(0.3, 0.8)
             self.touch_at = None
-        return 1 if now < self.touch_until else 0
+        value = 1 if now < self.touch_until else 0
+        if value != getattr(self, "_last", 0):
+            self._last = value
+            self._edge = now
+        if BOUNCE_MS and now - getattr(self, "_edge", -1) < BOUNCE_MS / 1000:
+            return random.getrandbits(1)          # chattering contact
+        return value
 
 
 patient = Patient()

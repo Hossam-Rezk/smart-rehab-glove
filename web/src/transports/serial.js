@@ -42,7 +42,7 @@ export class SerialTransport {
         port = await navigator.serial.requestPort({ filters: [{ usbVendorId: PICO_VENDOR_ID }] });
       } catch (e) {
         if (e.name === "NotFoundError")
-          throw new Error("No glove was chosen. Plug in the glove, press Connect under "USB cable" again and pick \"Board CDC\" / \"Pico\" in the list.", { cause: e });
+          throw new Error("No glove was chosen. Plug in the glove, press Connect under \"USB cable\" again and pick \"Board CDC\" / \"Pico\" in the list.", { cause: e });
         if (e.name === "SecurityError") throw new Error("The browser blocked USB access on this page.", { cause: e });
         throw e;
       }

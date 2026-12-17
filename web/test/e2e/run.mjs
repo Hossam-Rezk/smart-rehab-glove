@@ -113,6 +113,7 @@ async function main() {
   // live values
   await sleep(1500);
   report.straight_bend_before_cal = await page.evaluate(() => window.__glove.lastSample?.bend);
+  report.gauge_before_cal = await page.textContent("#cal-text");
 
   // calibration: straight, then fully bent
   await page.click("#cal-flat-btn");
