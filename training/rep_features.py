@@ -1,9 +1,9 @@
 """
 Features of one finger-bend repetition.
 
-Shared by the training script (training/train_model.py) and the live
-backend (backend/ai.py), so the model always sees features computed
-exactly the same way.
+Used by the training script (training/train_model.py). The website uses an
+exact JavaScript port (web/src/ai/features.js); `npm test` checks that both
+give the same numbers (fixtures made by training/export_model.py).
 
 Input: the bend signal of one repetition, in percent (0 = flat,
 100 = fully bent), sampled at FS Hz.
@@ -96,7 +96,7 @@ def smoothness_score(features):
     """A simple 0..1 score shown to the patient (1 = very smooth)."""
     # Based on the wobble size and the jerk. Normal sensor noise (about 1 %)
     # is not counted as shakiness.
-    f = dict(zip(FEATURE_NAMES, features))
+    f = dict(zip(FEATURE_NAMES, features, strict=True))
     score = 1.0
     score -= min(max(f["tremor_rms"] - 1.0, 0.0) / 4.0, 0.7)
     score -= min(max(f["log_jerk"] - 17.0, 0.0) / 6.0, 0.3)

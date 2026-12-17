@@ -1,0 +1,6 @@
+# Only needed to retrain/export the model and to run the Python tests (not for the glove or the website).
+numpy==2.4.6
+pandas
+scikit-learn==1.9.0
+joblib==1.5.3
+pytest

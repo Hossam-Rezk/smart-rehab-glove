@@ -4,100 +4,142 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Smart Rehab Glove</title>
-  <link rel="stylesheet" href="style.css">
+  <meta name="description" content="Rehabilitation exercises with the Smart Rehab Glove: finger bend and thumb touch, with AI feedback.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%232563eb'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
 
 <header>
   <div class="brand"><span class="dot"></span> Smart Rehab Glove</div>
   <div class="connect-box">
-    <span id="conn-pill" class="pill">Not connected</span>
-    <select id="port-select" title="Choose the glove port"></select>
-    <button id="connect-btn" class="btn">Connect glove</button>
+    <span id="conn-pill" class="pill" role="status" aria-live="polite">Not connected</span>
+    <span id="latency" class="latency" title="Delay from the glove to this screen" hidden></span>
+    <span id="save-state" class="save-state" hidden></span>
+    <button id="disconnect-btn" class="btn secondary" hidden>Disconnect</button>
   </div>
 </header>
 
 <main>
-  <ol class="stepper" id="stepper">
-    <li data-step="calibrate"><span class="num">1</span> Calibrate</li>
-    <li data-step="flex"><span class="num">2</span> Finger Bend</li>
-    <li data-step="thumb"><span class="num">3</span> Thumb Touch</li>
-    <li data-step="summary"><span class="num">&#10003;</span> Summary</li>
-  </ol>
-
-  <!-- Step 1: calibrate -->
-  <div class="step-panel card" id="step-calibrate">
-    <h1>Calibrate the glove</h1>
-    <p class="lead" id="cal-msg">Press Start, then follow the beeps: <b>1 beep</b> keep the finger flat, <b>2 beeps</b> bend it fully, <b>3 beeps</b> done.</p>
-    <div class="gauge"><div class="fill" id="cal-fill"></div><div class="text" id="cal-text">0 %</div></div>
-    <div class="gauge-legend"><span>0 % straight</span><span>Thumb pad: <b id="cal-touch">not touched</b></span><span>100 % fully bent</span></div>
-    <p class="link-info" id="link-info"></p>
-    <div class="actions">
-      <button id="cal-btn" class="btn big">Start calibration</button>
-      <button class="btn big secondary next-btn" data-next="flex">Next &rarr;</button>
+  <!-- Connect: exactly two options -->
+  <section class="card connect-panel" id="connect-panel">
+    <h1>Connect the glove</h1>
+    <p class="lead">Choose how the glove is connected to this computer.</p>
+    <div class="connect-options">
+      <div class="option" id="opt-usb">
+        <h2>USB cable</h2>
+        <p>Plug the glove into this computer, then press Connect. The first time, pick the glove in the list the browser shows.</p>
+        <button id="usb-btn" class="btn big">Connect</button>
+        <p class="option-note" id="usb-note"></p>
+      </div>
+      <div class="option" id="opt-wifi">
+        <h2>Wi-Fi</h2>
+        <p>Switch the glove on (it must have joined your Wi-Fi in <code>setup_pico.bat</code>), type its pairing code, then press Connect.</p>
+        <label for="pair-code">Pairing code</label>
+        <input id="pair-code" autocomplete="off" spellcheck="false" placeholder="ABCD-2345" maxlength="9">
+        <button id="wifi-btn" class="btn big">Connect</button>
+        <p class="option-note" id="wifi-note"></p>
+      </div>
     </div>
-    <details class="howto" data-type="general"><summary>Warm-up before you start</summary><div class="howto-body"></div></details>
-  </div>
+    <p class="conn-message" id="conn-message" role="alert"></p>
+    <p class="demo-link">No glove at hand? <a href="#" id="demo-btn">Try the demo</a></p>
+  </section>
 
-  <!-- Step 2: finger bend -->
-  <div class="step-panel card" id="step-flex">
-    <h1>Finger Bend</h1>
-    <p class="lead">Bend the middle finger past the black line, hold, then straighten slowly. Repeat about 10 times.
-      <br><b>0 %</b> = finger straight, <b>100 %</b> = fully bent. Keep the finger straight when you press Start: that position becomes 0 %.</p>
-    <p class="notice warn" id="flex-calib-warn" hidden>The glove is not calibrated yet, so the percentages may be off. Do step 1 (Calibrate) first for best results.</p>
-    <div class="row target-row">
-      <label for="flex-target">Target: <b id="flex-target-value">60</b> %</label>
-      <input type="range" id="flex-target" min="20" max="95" step="5" value="60">
-    </div>
-    <div class="gauge big-gauge"><div class="fill" id="flex-fill"></div><div class="target" id="flex-target-line"></div><div class="text" id="flex-text">0 %</div></div>
-    <div class="gauge-legend"><span>0 % straight</span><span>100 % fully bent</span></div>
-    <div id="flex-feedback" class="feedback">Press Start and do your first repetition.</div>
-    <p class="counts"><b id="flex-reps">0</b> reps &middot; <b id="flex-good">0</b> good &middot; best <b id="flex-best">0 %</b></p>
-    <div class="actions">
-      <button id="flex-start" class="btn big">Start</button>
-      <button id="flex-stop" class="btn big danger" disabled>Finish</button>
-      <button class="btn big secondary next-btn" data-next="thumb">Next &rarr;</button>
-    </div>
-    <details class="howto" data-type="flex"><summary>How to do it</summary><div class="howto-body"></div></details>
-  </div>
-
-  <!-- Step 3: thumb touch -->
-  <div class="step-panel card" id="step-thumb">
-    <h1>Thumb Touch</h1>
-    <p class="lead">A reaction test: touch your thumb pad to a fingertip as soon as the glove tells you.</p>
-    <ol class="thumb-guide" id="thumb-guide">
-      <li data-phase="open"><span class="num">1</span><div><b>Open your hand</b><small>Thumb away from the fingers. The glove light is blue.</small></div></li>
-      <li data-phase="wait"><span class="num">2</span><div><b>Wait for GREEN</b><small>Do not touch yet. The wait is random.</small></div></li>
-      <li data-phase="touch"><span class="num">3</span><div><b>Touch fast!</b><small>When the circle turns green and the glove beeps, press the thumb pad to a fingertip.</small></div></li>
-      <li data-phase="release"><span class="num">4</span><div><b>Let go</b><small>Open the hand again for the next try.</small></div></li>
+  <div id="exercise-area" hidden>
+    <ol class="stepper" id="stepper">
+      <li data-step="calibrate"><span class="num">1</span> Calibrate</li>
+      <li data-step="flex"><span class="num">2</span> Finger Bend</li>
+      <li data-step="thumb"><span class="num">3</span> Thumb Touch</li>
+      <li data-step="summary"><span class="num">&#10003;</span> Summary</li>
     </ol>
-    <div id="thumb-prompt" class="prompt"><span class="prompt-title">Press Start</span><span class="prompt-sub">10 tries, about 1 minute</span></div>
-    <p class="pad-state">Thumb pad: <span id="thumb-pad" class="pad-dot">not touched</span></p>
-    <div class="trial-dots" id="thumb-dots"></div>
-    <p class="counts">Try <b id="thumb-trial">0</b> of <b id="thumb-total">10</b> &middot; average reaction <b id="thumb-avg">-</b> &middot; success <b id="thumb-rate">-</b></p>
-    <div class="actions">
-      <button id="thumb-start" class="btn big">Start</button>
-      <button id="thumb-stop" class="btn big danger" disabled>Stop</button>
-      <button class="btn big secondary next-btn" data-next="summary">Finish &rarr;</button>
-    </div>
-    <details class="howto" data-type="thumb"><summary>How to do it</summary><div class="howto-body"></div></details>
-  </div>
 
-  <!-- Summary -->
-  <div class="step-panel card" id="step-summary">
-    <h1>Well done!</h1>
-    <p class="lead">Here are today's results.</p>
-    <div class="summary" id="summary-box"></div>
-    <div class="actions">
-      <button class="btn big next-btn" data-next="calibrate">Start again</button>
+    <!-- Step 1: calibrate -->
+    <div class="step-panel card" id="step-calibrate">
+      <h1>Calibrate the glove</h1>
+      <p class="lead" id="cal-status">Two quick measurements teach the glove what "straight" and "fully bent" are.</p>
+      <div class="gauge"><div class="fill" id="cal-fill"></div><div class="text" id="cal-text">0 %</div></div>
+      <div class="gauge-legend"><span>0 % straight</span><span>Thumb pad: <b id="cal-touch">not touched</b></span><span>100 % fully bent</span></div>
+      <div class="cal-steps">
+        <div class="cal-step" id="cal-step-flat">
+          <b>1. Keep the finger straight</b>
+          <button id="cal-flat-btn" class="btn">Straight - measure</button>
+          <span class="cal-value" id="cal-flat-value"></span>
+        </div>
+        <div class="cal-step" id="cal-step-bent">
+          <b>2. Bend the finger fully and hold</b>
+          <button id="cal-bent-btn" class="btn">Fully bent - measure</button>
+          <span class="cal-value" id="cal-bent-value"></span>
+        </div>
+      </div>
+      <p class="link-info" id="link-info"></p>
+      <div class="actions">
+        <button class="btn big secondary next-btn" data-next="flex">Next &rarr;</button>
+      </div>
+      <details class="howto" data-type="general"><summary>Warm-up before you start</summary><div class="howto-body"></div></details>
+    </div>
+
+    <!-- Step 2: finger bend -->
+    <div class="step-panel card" id="step-flex">
+      <h1>Finger Bend</h1>
+      <p class="lead">Bend the middle finger past the black line, hold, then straighten slowly. Repeat about 10 times.
+        <br><b>0 %</b> = finger straight, <b>100 %</b> = fully bent. Keep the finger straight when you press Start: that position becomes 0 %.</p>
+      <p class="notice warn" id="flex-calib-warn" hidden>The glove is not calibrated yet, so the percentages may be off. Do step 1 (Calibrate) first for best results.</p>
+      <div class="row target-row">
+        <label for="flex-target">Target: <b id="flex-target-value">60</b> %</label>
+        <input type="range" id="flex-target" min="20" max="95" step="5" value="60">
+      </div>
+      <div class="gauge big-gauge"><div class="fill" id="flex-fill"></div><div class="target" id="flex-target-line"></div><div class="text" id="flex-text">0 %</div></div>
+      <div class="gauge-legend"><span>0 % straight</span><span>100 % fully bent</span></div>
+      <div id="flex-feedback" class="feedback">Press Start and do your first repetition.</div>
+      <p class="counts"><b id="flex-reps">0</b> reps &middot; <b id="flex-good">0</b> good &middot; best <b id="flex-best">0 %</b></p>
+      <div class="actions">
+        <button id="flex-start" class="btn big">Start</button>
+        <button id="flex-stop" class="btn big danger" disabled>Finish</button>
+        <button class="btn big secondary next-btn" data-next="thumb">Next &rarr;</button>
+      </div>
+      <details class="howto" data-type="flex"><summary>How to do it</summary><div class="howto-body"></div></details>
+    </div>
+
+    <!-- Step 3: thumb touch -->
+    <div class="step-panel card" id="step-thumb">
+      <h1>Thumb Touch</h1>
+      <p class="lead">A reaction test: touch your thumb pad to a fingertip as soon as the glove tells you.</p>
+      <ol class="thumb-guide" id="thumb-guide">
+        <li data-phase="open"><span class="num">1</span><div><b>Open your hand</b><small>Thumb away from the fingers. The glove light is blue.</small></div></li>
+        <li data-phase="wait"><span class="num">2</span><div><b>Wait for GREEN</b><small>Do not touch yet. The wait is random.</small></div></li>
+        <li data-phase="touch"><span class="num">3</span><div><b>Touch fast!</b><small>When the circle turns green and the glove beeps, press the thumb pad to a fingertip.</small></div></li>
+        <li data-phase="release"><span class="num">4</span><div><b>Let go</b><small>Open the hand again for the next try.</small></div></li>
+      </ol>
+      <div id="thumb-prompt" class="prompt"><span class="prompt-title">Press Start</span><span class="prompt-sub">10 tries, about 1 minute</span></div>
+      <p class="pad-state">Thumb pad: <span id="thumb-pad" class="pad-dot">not touched</span></p>
+      <div class="trial-dots" id="thumb-dots"></div>
+      <p class="counts">Try <b id="thumb-trial">0</b> of <b id="thumb-total">10</b> &middot; average reaction <b id="thumb-avg">-</b> &middot; success <b id="thumb-rate">-</b></p>
+      <div class="actions">
+        <button id="thumb-start" class="btn big">Start</button>
+        <button id="thumb-stop" class="btn big danger" disabled>Stop</button>
+        <button class="btn big secondary next-btn" data-next="summary">Finish &rarr;</button>
+      </div>
+      <details class="howto" data-type="thumb"><summary>How to do it</summary><div class="howto-body"></div></details>
+    </div>
+
+    <!-- Summary -->
+    <div class="step-panel card" id="step-summary">
+      <h1>Well done!</h1>
+      <p class="lead">Here are today's results.</p>
+      <div class="summary" id="summary-box"></div>
+      <h2 class="history-title" id="history-title" hidden>Recent sessions</h2>
+      <ul class="history" id="history"></ul>
+      <div class="actions">
+        <button class="btn big next-btn" data-next="calibrate">Start again</button>
+      </div>
     </div>
   </div>
 
   <p class="disclaimer">This tool supports rehabilitation exercises. It does not replace advice from a doctor or physiotherapist. Stop if you feel pain.</p>
 </main>
 
-<div id="toast" class="toast"></div>
+<div id="toast" class="toast" role="alert"></div>
 
-<script src="app.js"></script>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>

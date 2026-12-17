@@ -20,7 +20,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(ROOT, "backend"))
+sys.path.insert(0, HERE)
 from rep_features import FEATURE_NAMES, FS, compute_features  # noqa: E402
 
 MODEL_PATH = os.path.join(ROOT, "model", "rep_quality_model.joblib")

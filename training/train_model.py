@@ -35,7 +35,7 @@ from sklearn.metrics import classification_report, confusion_matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path.insert(0, os.path.join(ROOT, "backend"))
+sys.path.insert(0, HERE)
 from rep_features import FEATURE_NAMES, FS, QUALITY_LABELS, compute_features  # noqa: E402
 
 RNG = np.random.default_rng(42)
