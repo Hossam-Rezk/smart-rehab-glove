@@ -6,7 +6,7 @@ REM  (the USB cable needs one of them). Nothing has to stay open:
 REM  the website runs online, the glove connects to it directly.
 REM ============================================================
 setlocal
-set "SITE=https://smart-rehab-glove.vercel.app"
+set "SITE=https://smart-rehab-glove-sigma.vercel.app"
 title Smart Rehab Glove
 
 echo Opening %SITE% ...
