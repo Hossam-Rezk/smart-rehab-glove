@@ -1,23 +1,26 @@
 @echo off
 REM ============================================================
-REM  Smart Rehabilitation Glove - start the website
-REM  Double-click this file. The website opens in your browser.
-REM  Keep this window open while you use the website.
+REM  Smart Rehabilitation Glove - open the website
+REM  Double-click this file. The website opens in Chrome or Edge
+REM  (the USB cable needs one of them). Nothing has to stay open:
+REM  the website runs online, the glove connects to it directly.
 REM ============================================================
 setlocal
-cd /d "%~dp0"
-title Smart Rehab Glove - website
+set "SITE=https://smart-rehab-glove.vercel.app"
+title Smart Rehab Glove
 
-call "%~dp0scripts\setup_env.bat"
-if errorlevel 1 (
-  pause
-  exit /b 1
-)
+echo Opening %SITE% ...
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" (start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" "%SITE%" & goto :done)
+if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" (start "" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "%SITE%" & goto :done)
+if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" (start "" "%LocalAppData%\Google\Chrome\Application\chrome.exe" "%SITE%" & goto :done)
+if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" "%SITE%" & goto :done)
+if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" (start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" "%SITE%" & goto :done)
+REM No Chrome or Edge found: use the default browser.
+start "" "%SITE%"
 
-"%VENV_PY%" backend\server.py
-if errorlevel 1 (
-  echo.
-  echo [X] The server stopped with an error ^(see above^).
-  echo     If it says the port is in use, close the other start.bat window.
-)
-pause
+:done
+echo.
+echo If the USB cable does not work, make sure the page is open in Chrome or Edge.
+echo You can close this window.
+timeout /t 5 >nul
+exit /b 0

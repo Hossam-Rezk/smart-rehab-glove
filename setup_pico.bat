@@ -17,12 +17,12 @@ echo [1/4] Preparing Python...
 call "%~dp0scripts\setup_env.bat"
 if errorlevel 1 goto :fail
 
-echo [2/4] Looking for the Pico... (close Thonny and the glove website if they are open)
+echo [2/4] Looking for the Pico... (close Thonny and any browser tab connected to the glove)
 "%VENV_PY%" -m mpremote connect auto exec "import sys; print('Found:', sys.implementation._machine)"
 if errorlevel 1 (
   echo.
   echo [X] No Pico with MicroPython was found.
-  echo     1. Close Thonny and the glove website ^(start.bat window^).
+  echo     1. Close Thonny, and disconnect the glove on the website ^(or close that tab^).
   echo     2. Check the USB cable ^(it must be a DATA cable^).
   echo     3. If the Pico is new or erased, install MicroPython first:
   echo        hold the BOOTSEL button, plug in the USB cable, release the button,
@@ -38,13 +38,13 @@ if errorlevel 2 (
   echo     Using USB only.
   "%VENV_PY%" -m mpremote connect auto rm :wifi_config.py >nul 2>&1
 ) else (
-  "%VENV_PY%" -m mpremote connect auto cp pico\wifi_config.py :wifi_config.py
-  echo     Testing the Wi-Fi connection ^(up to 15 seconds^)...
+  "%VENV_PY%" -m mpremote connect auto cp pico\wifi_config.py :wifi_config.py + cp pico\config.py :config.py + cp pico\relay.py :relay.py
+  echo     Testing the Wi-Fi and the cloud relay ^(up to 25 seconds^)...
   "%VENV_PY%" -m mpremote connect auto run scripts\wifi_check.py
 )
 
 echo [4/4] Copying the glove program to the Pico...
-"%VENV_PY%" -m mpremote connect auto cp pico\config.py :config.py + cp pico\main.py :main.py + reset
+"%VENV_PY%" -m mpremote connect auto cp pico\config.py :config.py + cp pico\relay.py :relay.py + cp pico\main.py :main.py + reset
 if errorlevel 1 (
   echo [X] Copying failed. Unplug the Pico, plug it back in, and try again.
   goto :fail
@@ -53,7 +53,8 @@ if errorlevel 1 (
 echo.
 echo === Done! The Pico is ready. ===
 echo You should hear one short beep from the glove.
-echo Now double-click start.bat to open the website.
+echo Now double-click start.bat to open the website, then press Connect
+echo under "USB cable" ^(or under "Wi-Fi" with the pairing code shown above^).
 echo.
 pause
 exit /b 0
