@@ -3,7 +3,7 @@
 # exact app commit from the public repo, tests and builds it (model weights
 # included as static files). Vercel injects the VITE_SUPABASE_* env vars.
 set -e
-SHA=4b2136f01eb42b41de08ea19d928f2fa974d12db
+SHA=cd6466145e200d861845ac74bfd21331c9c08e19
 curl -fsSL "https://codeload.github.com/Hossam-Rezk/smart-rehab-glove/tar.gz/$SHA" -o app.tgz
 mkdir app && tar xzf app.tgz -C app --strip-components=1
 cd app/web
