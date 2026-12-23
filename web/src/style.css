@@ -277,4 +277,17 @@ code { background: #eef1f5; padding: 1px 5px; border-radius: 4px; font-size: 13p
 .history { list-style: none; padding: 0; margin: 0; font-size: 14px; }
 .history li { padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; gap: 10px; flex-wrap: wrap; }
 .history .muted { color: var(--muted); }
+
+/* ================= Wi-Fi setup ================= */
+.link-btn { border: none; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--primary); text-decoration: underline; cursor: pointer; }
+.link-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+dialog#wifi-dialog { width: min(440px, calc(100% - 32px)); color: var(--text); }
+dialog#wifi-dialog { border: none; border-radius: var(--radius); padding: 24px; }
+dialog#wifi-dialog::backdrop { background: rgba(15, 23, 42, 0.35); }
+dialog select, dialog input { width: 100%; margin-bottom: 10px; }
+dialog .check { display: flex; align-items: center; gap: 6px; }
+dialog .check input { width: auto; margin: 0; }
+.wifi-msg { margin: 8px 0 0; min-height: 1.5em; font-size: 14px; color: var(--muted); }
+.wifi-msg.error { color: var(--bad); }
+.pair-big { font-size: 30px; font-weight: 700; letter-spacing: 3px; text-align: center; margin: 12px 0; }
 [hidden] { display: none !important; }

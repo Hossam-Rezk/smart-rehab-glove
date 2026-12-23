@@ -32,6 +32,9 @@ export class Glove extends EventTarget {
     this.latency = { rtt: null, age: null, agesMs: [], touchAge: null };
     this._pending = new Map();
     this._nextId = 1;
+    // Ids must differ after a page reload: the glove answers a repeated id from memory.
+    this._idPrefix = Math.random().toString(36).slice(2, 6);
+    this._pauseUntil = 0;
     this._lastRx = 0;
     this._timers = [];
     this._pings = new Map();
@@ -72,7 +75,7 @@ export class Glove extends EventTarget {
       const hello = await this._waitHello(link === "wifi" ? 10 : 5);
       if (!hello) {
         throw new Error(link === "wifi"
-          ? "The glove did not answer over Wi-Fi. Check that it is switched on, that setup_pico.bat joined your Wi-Fi, and that the pairing code is right."
+          ? "The glove did not answer over Wi-Fi. Check that it is switched on, near its Wi-Fi network, and that the pairing code is right. New network? Press \"Set up Wi-Fi\"."
           : "The glove did not answer. Run setup_pico.bat to install the glove program, then unplug and replug the USB cable.");
       }
     } catch (e) {
@@ -113,6 +116,7 @@ export class Glove extends EventTarget {
     }
     this.device = null;
     this.zero = null;
+    this._pauseUntil = 0;
     if (this.status !== "idle") {
       this.link = null;
       this._setStatus("idle", "Disconnected.");
@@ -171,8 +175,13 @@ export class Glove extends EventTarget {
     this._timers = [];
   }
 
+  // The glove stops streaming while it scans for Wi-Fi or joins the relay.
+  expectPause(ms) {
+    this._pauseUntil = performance.now() + ms;
+  }
+
   _watchdog() {
-    if (!this._wanted || !this.transport) return;
+    if (!this._wanted || !this.transport || performance.now() < this._pauseUntil) return;
     const silent = performance.now() - this._lastRx;
     if (this.status === "connected" && silent > LOST_AFTER_MS) {
       this._setStatus("lost", "Lost connection: no data from the glove.");
@@ -194,7 +203,7 @@ export class Glove extends EventTarget {
   // Sends a command with an id and repeats it until the glove acknowledges.
   command(text, { timeout = this.link === "wifi" ? 900 : 400, tries = 4 } = {}) {
     if (!this.transport) return Promise.reject(new Error("The glove is not connected."));
-    const id = "w" + this._nextId++;
+    const id = "w" + this._idPrefix + this._nextId++;
     const line = text + " #" + id;
     return new Promise((resolve, reject) => {
       let n = 0;
@@ -317,7 +326,7 @@ export class Glove extends EventTarget {
 
   // ------------------------------------------------------------------ latency
   _ping() {
-    const id = "p" + this._nextId++;
+    const id = "p" + this._idPrefix + this._nextId++;
     this._pings.set(id, performance.now());
     if (this._pings.size > 20) this._pings.delete(this._pings.keys().next().value);
     this.send("PING #" + id);

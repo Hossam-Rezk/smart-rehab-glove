@@ -4,9 +4,9 @@
 #
 #  You normally do not need to change anything here.
 #  The glove talks to the website through the USB cable and, if
-#  you entered a Wi-Fi network in setup_pico.bat, also over
-#  Wi-Fi (through the cloud relay below).
-#  The Wi-Fi name, password and pairing code are in wifi_config.py.
+#  you chose a Wi-Fi network on the website, also over Wi-Fi
+#  (through the cloud relay below). The network, its password
+#  and the pairing code are saved on the Pico in wifi.json.
 # ============================================================
 
 DEVICE_ID = "PRJ-020-GLOVE-01"     # name shown on the website
@@ -35,11 +35,13 @@ RGB_BRIGHTNESS = 50                # 0-100
 #   "Calibrate" step measures both positions and saves them on
 #   the glove (calib.json), whichever way the divider is wired.
 # ------------------------------------------------------------
-FLEX_RAW_FLAT = 42000              # used only until the first calibration
-FLEX_RAW_BENT = 22000
+FLEX_RAW_FLAT = 5300               # used only until the first calibration
+FLEX_RAW_BENT = 11800              # (measured on this glove: the reading RISES when bent)
 FLEX_MIN_SPAN = 1500               # straight and bent must differ by at least this
 FLEX_SMOOTHING_MS = 30             # low-pass time constant (light smoothing)
-FLEX_DEADBAND_PERCENT = 2          # readings below this show as 0 %
+# Keep both margins the same as in web/src/calibration.js.
+FLEX_FLAT_MARGIN = 8               # % of the range that still counts as straight
+FLEX_BENT_MARGIN = 20              # higher = less bending needed to reach 100 %
 
 # ------------------------------------------------------------
 # Touch pad
@@ -63,8 +65,8 @@ RELAY_BATCH_MS = 50                # Wi-Fi: send a batch every 50 ms during an e
 RELAY_IDLE_BATCH_MS = 200          # ... and every 200 ms otherwise (saves the cloud quota)
 
 # ------------------------------------------------------------
-# Wi-Fi cloud relay (Supabase Realtime). Only used when
-# wifi_config.py exists on the Pico. These are PUBLIC values
+# Wi-Fi cloud relay (Supabase Realtime). Only used once a
+# network was chosen on the website. These are PUBLIC values
 # (the same "publishable" key the website uses), not secrets.
 # ------------------------------------------------------------
 WIFI_HOSTNAME = "rehab-glove"

@@ -25,6 +25,12 @@
 #  Commands FROM the website (one per line, optional "#id" at the end):
 #    HELLO | PING | SETCAL <flat> <bent> [save 0/1] | TARGET <n> |
 #    RELEASE <n> | BEEP <n> | MODE IDLE|FLEX|THUMB | CUE
+#  Wi-Fi setup, accepted over the USB cable only:
+#    WIFISCAN                     -> {"type":"wifi_list","nets":[[name,rssi,locked],..]}
+#    WIFISET <hexname> [hexpass]  save the network and join it (hex keeps spaces
+#                                 and special characters intact)
+#    WIFISTAT                     -> ack with "state" (see WifiManager.state)
+#    WIFIOFF                      forget the network
 #
 #  Because this file is named main.py, the Pico runs it every time
 #  it gets power. Settings are in config.py.
@@ -33,7 +39,9 @@
 import sys
 import time
 import json
+import os
 import select
+from binascii import unhexlify
 from machine import Pin, ADC, PWM
 
 import config
@@ -43,8 +51,10 @@ try:
 except ImportError:
     wifi_config = None
 
-FIRMWARE_VERSION = "4.0"
+FIRMWARE_VERSION = "4.1"
 CALIB_FILE = "calib.json"
+WIFI_FILE = "wifi.json"                 # network chosen on the website
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O or 1/I mix-ups
 
 OFF = (0, 0, 0)
 RED = (255, 0, 0)
@@ -54,6 +64,47 @@ BLUE = (0, 0, 255)
 CYAN = (0, 200, 255)
 PURPLE = (160, 0, 255)
 WHITE = (255, 255, 255)
+
+
+def load_wifi():
+    """The saved network: {"ssid", "password", "code"} or None.
+    The website's choice (wifi.json) wins over an old wifi_config.py."""
+    try:
+        with open(WIFI_FILE) as f:
+            saved = json.load(f)
+        if saved["code"]:
+            return saved
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if wifi_config is not None and getattr(wifi_config, "WIFI_PAIR_CODE", None):
+        return {"ssid": getattr(wifi_config, "WIFI_SSID", ""), "code": wifi_config.WIFI_PAIR_CODE,
+                "password": getattr(wifi_config, "WIFI_PASSWORD", "")}
+    return None
+
+
+def save_wifi(settings):
+    with open(WIFI_FILE, "w") as f:
+        json.dump(settings, f)
+
+
+def new_pair_code():
+    return "".join(CODE_ALPHABET[b % 32] for b in os.urandom(8))
+
+
+def scan_wifi():
+    """Networks in range, strongest first. Blocks for 2-3 seconds."""
+    import network
+    wlan = network.WLAN(network.STA_IF)
+    wlan.active(True)
+    best = {}
+    for found in wlan.scan():
+        try:
+            name = found[0].decode()
+        except UnicodeError:
+            continue
+        if name and "\x00" not in name and (name not in best or found[3] > best[name][1]):
+            best[name] = [name, found[3], 1 if found[4] else 0]
+    return sorted(best.values(), key=lambda n: -n[1])[:15]
 
 
 # ------------------------------------------------------------
@@ -84,11 +135,16 @@ class WifiManager:
         self.next_wlan_try = 0
         self.next_relay_try = 0
         self.backoff = 2000
+        self.verify = False            # just set up: test the relay even while USB is in use
+        self.join_error = None
         self._join(time.ticks_ms())
 
     def _join(self, now):
         try:
-            self.wlan.connect(self.ssid, self.password)
+            if self.password:
+                self.wlan.connect(self.ssid, self.password)
+            else:
+                self.wlan.connect(self.ssid)          # open network
         except OSError:
             pass
         self.next_wlan_try = time.ticks_add(now, 20000)
@@ -104,20 +160,41 @@ class WifiManager:
     def online(self):
         return self.relay.connected
 
+    @property
+    def state(self):
+        """joining | failed (see join_error) | joined | online"""
+        if self.online:
+            return "online"
+        if self.wlan.isconnected():
+            return "joined"
+        return "failed" if self.join_error else "joining"
+
+    def stop(self):
+        self.relay.close()
+        try:
+            self.wlan.disconnect()
+        except OSError:
+            pass
+
     def poll(self, now, usb_busy):
         """Returns the command lines received over Wi-Fi."""
         if not self.wlan.isconnected():
             if self.relay.sock is not None:
                 self.relay.close()
+            status = self.wlan.status()
+            if status < 0:                             # -3 password, -2 not found, -1 other
+                self.join_error = {-3: "password", -2: "not found"}.get(status, "failed")
             connecting = getattr(self._network, "STAT_CONNECTING", 1)
-            if time.ticks_diff(now, self.next_wlan_try) >= 0 and self.wlan.status() != connecting:
+            if time.ticks_diff(now, self.next_wlan_try) >= 0 and status != connecting:
                 self._join(now)
             return []
+        self.join_error = None
         if self.relay.sock is None:
-            if usb_busy or time.ticks_diff(now, self.next_relay_try) < 0:
+            if (usb_busy and not self.verify) or time.ticks_diff(now, self.next_relay_try) < 0:
                 return []
             if self.relay.connect():
                 self.backoff = 2000
+                self.verify = False
             else:
                 self.next_relay_try = time.ticks_add(time.ticks_ms(), self.backoff)
                 self.backoff = min(self.backoff * 2, 60000)
@@ -165,6 +242,10 @@ class Link:
         if batch:
             self._batch = []
             wifi.relay.send(batch)
+
+    def usb(self, obj):
+        """USB only (Wi-Fi setup replies are not sent to the cloud)."""
+        self._usb(json.dumps(obj))
 
     @staticmethod
     def _usb(line):
@@ -271,6 +352,7 @@ class FlexSensor:
         self.raw_bent = config.FLEX_RAW_BENT
         self.calibrated = False
         self._ema = None
+        self._recent = []
         self._last = None
         self._load()
 
@@ -295,11 +377,15 @@ class FlexSensor:
         return True
 
     def read(self, now):
-        """Smoothed raw reading: 16-sample average + time-based low-pass filter."""
+        """Smoothed raw reading: 16-sample average, median of 3 (drops single
+        spikes from a loose wire) and a time-based low-pass filter."""
         total = 0
         for _ in range(16):
             total += self._adc.read_u16()
-        raw = total >> 4
+        self._recent.append(total >> 4)
+        if len(self._recent) > 3:
+            self._recent.pop(0)
+        raw = sorted(self._recent)[len(self._recent) // 2]
         if self._ema is None:
             self._ema = raw
         else:
@@ -314,9 +400,10 @@ class FlexSensor:
         if span == 0:
             return 0
         percent = (raw - self.raw_flat) * 100 / span
-        if percent < config.FLEX_DEADBAND_PERCENT:
-            return 0
-        return min(100, int(percent + 0.5))
+        # The strip never returns to exactly the same value: the ends get a margin.
+        low, high = config.FLEX_FLAT_MARGIN, 100 - config.FLEX_BENT_MARGIN
+        percent = (percent - low) * 100 / (high - low)
+        return max(0, min(100, int(percent + 0.5)))
 
 
 # ------------------------------------------------------------
@@ -362,7 +449,7 @@ class UsbCommandReader:
                 if self._buffer:
                     lines.append(self._buffer.strip())
                     self._buffer = ""
-            elif len(self._buffer) < 96:
+            elif len(self._buffer) < 256:
                 self._buffer += ch
         return lines
 
@@ -381,17 +468,12 @@ def main():
 
     wifi = None
     wifi_error = None
-    pair_code = None
-    if wifi_config is not None and getattr(wifi_config, "WIFI_SSID", ""):
-        pair_code = getattr(wifi_config, "WIFI_PAIR_CODE", None)
-        if not pair_code:
-            wifi_error = "no pairing code: run setup_pico.bat again"
-        else:
-            try:
-                wifi = WifiManager(wifi_config.WIFI_SSID, getattr(wifi_config, "WIFI_PASSWORD", ""), pair_code)
-            except Exception as e:                 # keep USB working, but say why Wi-Fi is off
-                wifi = None
-                wifi_error = "{}: {}".format(type(e).__name__, e)
+    settings = load_wifi()
+    if settings and settings.get("ssid"):
+        try:
+            wifi = WifiManager(settings["ssid"], settings.get("password", ""), settings["code"])
+        except Exception as e:                     # keep USB working, but say why Wi-Fi is off
+            wifi_error = "{}: {}".format(type(e).__name__, e)
     link = Link(wifi)
 
     buzzer.beep(1, on_ms=60)                   # "I am alive" chirp
@@ -410,7 +492,7 @@ def main():
                     "mode": state["mode"], "raw_flat": flex.raw_flat, "raw_bent": flex.raw_bent,
                     "rate_hz": 1000 // config.SAMPLE_INTERVAL_MS,
                     "wifi_ip": wifi.ip if wifi else None, "wifi_ssid": wifi.ssid if wifi else None,
-                    "relay": bool(wifi and wifi.online), "pair_code": pair_code,
+                    "relay": bool(wifi and wifi.online), "pair_code": settings["code"] if wifi else None,
                     "wifi_error": wifi_error or (wifi.relay.error if wifi and not wifi.online else None)})
 
     def ack(cmd, cid, **extra):
@@ -424,6 +506,37 @@ def main():
             recent_order.append(cid)
             if len(recent_order) > 16:
                 recent.pop(recent_order.pop(0), None)
+
+    def wifi_command(cmd, args, cid):
+        nonlocal wifi, wifi_error, settings
+        if cmd == "WIFISCAN":
+            link.usb({"type": "wifi_list", "nets": scan_wifi()})
+            ack(cmd, cid)
+        elif cmd == "WIFISTAT":
+            if wifi is None:
+                ack(cmd, cid, state="off", error=wifi_error) if wifi_error else ack(cmd, cid, state="off")
+            else:
+                ack(cmd, cid, state=wifi.state, ssid=wifi.ssid, ip=wifi.ip, reason=wifi.join_error,
+                    relay_error=wifi.relay.error, pair_code=settings["code"])
+        else:                                       # WIFISET / WIFIOFF
+            ssid = unhexlify(args[0]).decode() if cmd == "WIFISET" else ""
+            password = unhexlify(args[1]).decode() if len(args) > 1 else ""
+            if cmd == "WIFISET" and not ssid:
+                raise ValueError
+            # The pairing code stays the same when only the network changes.
+            settings = {"ssid": ssid, "password": password,
+                        "code": settings["code"] if settings else new_pair_code()}
+            save_wifi(settings)
+            if wifi is not None:
+                wifi.stop()
+            wifi = link.wifi = None
+            wifi_error = None
+            if ssid:
+                wifi = link.wifi = WifiManager(ssid, password, settings["code"])
+                wifi.verify = True
+                ack(cmd, cid, pair_code=settings["code"])
+            else:
+                ack(cmd, cid)
 
     def run_command(line, from_usb):
         if from_usb:
@@ -471,6 +584,14 @@ def main():
                 buzzer.beep(1, on_ms=150, gap_ms=50, force=True)
                 rgb.flash(CYAN, 400)
                 ack(cmd, cid)                        # "t" in the ack = exact cue time
+            elif cmd in ("WIFISCAN", "WIFISET", "WIFISTAT", "WIFIOFF"):
+                if from_usb:
+                    try:
+                        wifi_command(cmd, args, cid)
+                    except (OSError, ImportError, RuntimeError) as e:
+                        ack(cmd, cid, error="Wi-Fi: {}".format(e))
+                else:
+                    ack(cmd, cid, error="USB only")
             else:
                 ack(cmd, cid, error="unknown command")
         except (ValueError, IndexError):

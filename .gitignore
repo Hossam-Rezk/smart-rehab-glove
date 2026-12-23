@@ -6,5 +6,5 @@ venv/
 *.csv
 data/
 
-# Wi-Fi name and password for the glove (made by setup_pico.bat) - never commit.
+# Wi-Fi name and password for the glove (older setup) - never commit.
 pico/wifi_config.py

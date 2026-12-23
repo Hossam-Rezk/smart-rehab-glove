@@ -3,6 +3,10 @@
 //   node test/e2e/run.mjs --url http://localhost:4173 --link usb   # Web Serial, bridged to the REAL firmware
 //   node test/e2e/run.mjs --url https://... --link wifi            # real firmware on the cloud relay
 //   node test/e2e/run.mjs --url ... --link demo
+//   node test/e2e/run.mjs --url ... --link setup           # USB -> "Set up Wi-Fi" -> switch to Wi-Fi
+//
+// Add --no-save to keep test sessions out of the database.
+// PW_CHANNEL=chrome uses the installed Chrome instead of Playwright's Chromium.
 //
 // usb : navigator.serial is replaced by a fake port whose bytes go to and from
 //       tools/fake_pico.py, which runs pico/main.py with simulated hardware.
@@ -31,6 +35,7 @@ const arg = (name, def) => {
 };
 const URL_ = arg("url", "http://localhost:4173");
 const LINK = arg("link", "usb");
+const NO_SAVE = process.argv.includes("--no-save");
 const SHOTS = arg("shots", join(ROOT, "web", "test", "e2e", "screenshots"));
 const PY = process.env.PYTHON || "python3";
 mkdirSync(SHOTS, { recursive: true });
@@ -75,16 +80,42 @@ const FAKE_SERIAL = `
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The "Set up Wi-Fi" window: a wrong password first, then the right one, then over to Wi-Fi.
+async function setupWifi(page) {
+  await page.click("#wifi-setup-btn");
+  await page.waitForFunction(() => document.querySelector("#wifi-net").options.length > 1, null, { timeout: 20000 });
+  report.networks = await page.evaluate(() => [...document.querySelector("#wifi-net").options].map((o) => o.text));
+  log("networks: " + JSON.stringify(report.networks));
+  await page.fill("#wifi-pass", "wrong password");
+  await page.click("#wifi-save");
+  await page.waitForSelector("#wifi-msg.error", { timeout: 20000 });
+  report.wrong_password = await page.textContent("#wifi-msg");
+  log("wrong password: " + report.wrong_password);
+  await page.screenshot({ path: join(SHOTS, "setup-wrong.png") });
+  await page.fill("#wifi-pass", "correct horse #1");
+  const t = Date.now();
+  await page.click("#wifi-save");
+  await page.waitForSelector("#wifi-done:not([hidden])", { timeout: 60000 });
+  report.setup_ms = Date.now() - t;
+  report.code_shown = /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(await page.textContent("#wifi-code"));
+  log(`on Wi-Fi in ${report.setup_ms} ms, code shown: ${report.code_shown}`);
+  await page.screenshot({ path: join(SHOTS, "setup-done.png") });
+  await page.click("#wifi-switch");
+  await page.waitForFunction(() => window.__glove.link === "wifi", null, { timeout: 10000 });
+}
+
 async function main() {
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" } : undefined;
-  const browser = await playwright.chromium.launch(proxy ? { proxy } : {});
+  const browser = await playwright.chromium.launch({ proxy, channel: process.env.PW_CHANNEL });
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
   page.on("console", (m) => m.type() === "error" && report.errors.push(m.text()));
   page.on("pageerror", (e) => report.errors.push(String(e)));
 
+  if (NO_SAVE) await page.route("**/rest/v1/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+
   let pico = null;
   let code = null;
-  if (LINK === "usb") {
+  if (LINK === "usb" || LINK === "setup") {
     pico = startFakePico();
     await page.exposeFunction("__picoWrite", (text) => pico.child.stdin.write(text));
     pico.child.stdout.on("data", (d) => page.evaluate((t) => window.__picoPush && window.__picoPush(t), d.toString()).catch(() => {}));
@@ -102,7 +133,8 @@ async function main() {
   await page.screenshot({ path: join(SHOTS, `${LINK}-0-connect.png`) });
 
   const t0 = Date.now();
-  if (LINK === "usb") await page.click("#usb-btn");
+  if (LINK === "setup") await setupWifi(page);
+  else if (LINK === "usb") await page.click("#usb-btn");
   else if (LINK === "wifi") {
     await page.fill("#pair-code", code);
     await page.click("#wifi-btn");

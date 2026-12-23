@@ -6,8 +6,7 @@ glove. Tick each one and note the numbers.
 
 ## 0. Setup
 - [ ] Flash MicroPython (Pico 2 W `.uf2`) if needed.
-- [ ] `setup_pico.bat` (no Wi-Fi): ends with "Done!" and **one beep**. LED is **purple** (not calibrated).
-- [ ] `setup_pico.bat` again with a 2.4 GHz Wi-Fi: shows `[OK] Joined ...`, `[OK] Cloud relay reached`, and a pairing code.
+- [ ] `setup_pico.bat`: ends with "Done!" and **one beep**. LED is **purple** (not calibrated).
 - [ ] `start.bat` opens the website in Chrome or Edge.
 
 ## 1. USB cable
@@ -19,6 +18,10 @@ glove. Tick each one and note the numbers.
 - [ ] Header **Delay** over USB: note the median ____ ms (expected < 15 ms). The tooltip shows the round trip ____ ms.
 
 ## 2. Wi-Fi
+- [ ] *Set up Wi-Fi* over USB: the list shows your 2.4 GHz network within ~5 s.
+- [ ] Wrong password: a clear message within ~20 s. Right password: "The glove is on Wi-Fi" and a pairing code.
+- [ ] *Use Wi-Fi now*, then unplug the cable and use a power bank: connects again.
+- [ ] Set up a second network: the pairing code stays the same.
 - [ ] Glove on a power bank (no USB data). Type the pairing code and press Connect: **Connected (Wi-Fi)** within ~5 s.
 - [ ] Also from a phone on mobile data (not the home Wi-Fi): connects.
 - [ ] Wrong code: a clear "did not answer over Wi-Fi" message after ~10 s.

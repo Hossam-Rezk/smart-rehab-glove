@@ -30,7 +30,7 @@ export function ticksDiff(a, b) {
   return ((((a - b + H) % P) + P) % P) - H;
 }
 
-// Pairing code: 8 letters/digits from setup_pico.bat, shown as ABCD-2345.
+// Pairing code: 8 letters/digits made by the glove, shown as ABCD-2345.
 const ALPHABET = /[^ABCDEFGHJKLMNPQRSTUVWXYZ23456789]/g;
 export function normalizeCode(text) {
   return String(text || "").toUpperCase().replace(ALPHABET, "").slice(0, 8);

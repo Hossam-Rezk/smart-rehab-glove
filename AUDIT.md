@@ -140,3 +140,12 @@ as the simulated glove, 0 console errors on every path):
 Rows in Supabase after these runs: usb 1 session / 1,328 readings; wifi 2 / 2,628; demo 1 / 1,423, with reps, thumb trials and
 calibrations. The USB numbers exclude the real cable, and the Wi-Fi numbers are from this cloud sandbox to eu-central-1. Real
 numbers need the hardware: see docs/HARDWARE_TEST_CHECKLIST.md.
+
+## 6. Version 4.1
+
+- Found: command ids restarted at `w1` after a page reload, and the glove answers a repeated id from memory
+  without running it. A new command could be skipped. Ids now carry a random prefix per page.
+- Wi-Fi is set up on the website over USB (`WIFISCAN`, `WIFISET`, `WIFISTAT`, `WIFIOFF`; USB only) instead of
+  in `setup_pico.bat`. e2e: `run.mjs --link setup`.
+- Flex sensor values, end margins, spike filter, steadiness check and `test_flex.bat` come from tests on the real glove.
+- Not tested on a physical Pico: see `docs/HARDWARE_TEST_CHECKLIST.md`.

@@ -23,7 +23,7 @@ class Glove:
         self.control = tmp_path / "control.json"
         self.set_hold(0)
         self.p = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "fake_pico.py")],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=e, bufsize=1)
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", env=e, bufsize=1)
         self.messages = []
         self.lock = threading.Lock()
         threading.Thread(target=self._read, daemon=True).start()
@@ -72,7 +72,7 @@ def glove(tmp_path):
 
 def test_hello_and_stream_rate(glove):
     hello = glove.wait(lambda m: m.get("type") == "hello")
-    assert hello["firmware"] == "4.0" and hello["rate_hz"] == 100 and hello["calibrated"] is False
+    assert hello["firmware"] == "4.1" and hello["rate_hz"] == 100 and hello["calibrated"] is False
     t = time.monotonic()
     time.sleep(1.0)
     samples = glove.since(t, "d")
@@ -145,3 +145,68 @@ def test_repeated_command_runs_once(glove):
     acks = [m for m in glove.messages if m.get("type") == "ack" and m.get("id") == "b1"]
     assert len(acks) == 2                     # answered twice, but the second is the cached copy
     assert acks[0]["t"] == acks[1]["t"]
+
+
+# ------------------------------------------------------------ Wi-Fi setup over USB
+def hexed(text):
+    return text.encode().hex()
+
+
+@pytest.fixture
+def offline_glove(tmp_path):
+    g = Glove(tmp_path, RELAY_HOST="127.0.0.1")          # the cloud relay is not reachable
+    yield g
+    g.close()
+
+
+def command(glove, line, cid, timeout=8):
+    glove.send("{} #{}".format(line, cid))
+    return glove.wait(lambda m: m.get("type") == "ack" and m.get("id") == cid, timeout)
+
+
+def wifi_state(glove, states, prefix):
+    for i in range(40):
+        ack = command(glove, "WIFISTAT", "{}{}".format(prefix, i))
+        if ack["state"] in states:
+            return ack
+        time.sleep(0.1)
+    raise AssertionError(ack)
+
+
+def test_wifi_scan_lists_each_network_once(offline_glove):
+    command(offline_glove, "WIFISCAN", "s1")
+    nets = offline_glove.wait(lambda m: m.get("type") == "wifi_list")["nets"]
+    assert nets[0] == ["Clinic Wi-Fi", -50, 1]
+    assert [n[0] for n in nets] == ["Clinic Wi-Fi", 'Caf\u00e9 "Nile"', "simulated"]
+
+
+def test_wifi_setup_join_and_keep_pairing_code(offline_glove, tmp_path):
+    g = offline_glove
+    assert command(g, "WIFISTAT", "a0")["state"] == "off"
+    code = command(g, "WIFISET {} {}".format(hexed("Clinic Wi-Fi"), hexed("wrong password")), "a1")["pair_code"]
+    assert len(code) == 8 and not set(code) - set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    assert wifi_state(g, ["failed", "joined"], "b")["reason"] == "password"
+    ack = command(g, "WIFISET {} {}".format(hexed("Clinic Wi-Fi"), hexed("correct horse #1")), "a2")
+    assert ack["pair_code"] == code
+    assert wifi_state(g, ["joined"], "c")["ip"] == "10.0.0.50"
+    assert json.load(open(tmp_path / "wifi.json")) == {"ssid": "Clinic Wi-Fi", "password": "correct horse #1", "code": code}
+    # open network with an accent and quotes in its name, then forget it
+    assert command(g, "WIFISET {}".format(hexed('Caf\u00e9 "Nile"')), "a3")["pair_code"] == code
+    assert wifi_state(g, ["joined"], "d")["ssid"] == 'Caf\u00e9 "Nile"'
+    command(g, "WIFIOFF", "a4")
+    assert command(g, "WIFISTAT", "a5")["state"] == "off"
+
+
+def test_wifi_survives_restart_and_rejects_bad_input(tmp_path):
+    g = Glove(tmp_path, RELAY_HOST="127.0.0.1")
+    long_name, long_password = "simulated", "\u00e9" * 31
+    assert command(g, "WIFISET zz", "e1")["error"] == "bad value"
+    assert command(g, "WIFISET", "e2")["error"] == "bad value"
+    code = command(g, "WIFISET {} {}".format(hexed(long_name), hexed(long_password)), "e3")["pair_code"]
+    g.close()
+    g = Glove(tmp_path, RELAY_HOST="127.0.0.1")
+    try:
+        hello = g.wait(lambda m: m.get("type") == "hello")
+        assert hello["pair_code"] == code and hello["wifi_ssid"] == "simulated"
+    finally:
+        g.close()

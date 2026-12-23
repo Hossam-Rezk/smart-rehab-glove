@@ -198,8 +198,14 @@ class Poller:
         return [(self.stdin, 1)] if not self.stdin.q.empty() else []
 
 
-# ------------------------------------------------------------ Wi-Fi: always-connected fake WLAN
+# ------------------------------------------------------------ Wi-Fi: a fake radio with a few networks
+NETWORKS = {"Clinic Wi-Fi": "correct horse #1", "Caf\u00e9 \"Nile\"": "", "simulated": ""}
+
+
 class WLAN:
+    _status = 0                                   # shared: there is only one radio
+    _ready_at = 0.0
+
     def __init__(self, _iface):
         pass
 
@@ -209,14 +215,24 @@ class WLAN:
     def config(self, **_):
         pass
 
-    def connect(self, *_):
-        pass
+    def scan(self):
+        time.sleep(1)
+        found = [(name.encode(), b"\0" * 6, 6, -50 - 10 * i, 4 if password else 0, 1)
+                 for i, (name, password) in enumerate(NETWORKS.items())]
+        return found + [(b"", b"\0" * 6, 1, -40, 4, 1), (b"Clinic Wi-Fi", b"\0" * 6, 11, -80, 4, 1)]
 
-    def isconnected(self):
-        return True
+    def connect(self, ssid, password=""):
+        WLAN._ready_at = time.monotonic() + 0.5
+        WLAN._status = -2 if ssid not in NETWORKS else 3 if NETWORKS[ssid] == password else -3
+
+    def disconnect(self):
+        WLAN._status = 0
 
     def status(self):
-        return 3
+        return 1 if time.monotonic() < WLAN._ready_at else WLAN._status
+
+    def isconnected(self):
+        return self.status() == 3
 
     def ifconfig(self):
         return ("10.0.0.50", "255.255.255.0", "10.0.0.1", "8.8.8.8")
@@ -240,14 +256,15 @@ def main():
     if os.environ.get("RELAY_KEY"):
         config.RELAY_KEY = os.environ["RELAY_KEY"]
 
+    network = types.ModuleType("network")
+    network.WLAN = WLAN
+    network.STA_IF = 0
+    network.STAT_CONNECTING = 1
+    network.hostname = lambda *_: None
+    sys.modules["network"] = network
+
     if "--wifi" in args:
         code = args[args.index("--wifi") + 1]
-        network = types.ModuleType("network")
-        network.WLAN = WLAN
-        network.STA_IF = 0
-        network.STAT_CONNECTING = 1
-        network.hostname = lambda *_: None
-        sys.modules["network"] = network
         wifi_config = types.ModuleType("wifi_config")
         wifi_config.WIFI_SSID, wifi_config.WIFI_PASSWORD, wifi_config.WIFI_PAIR_CODE = "simulated", "", code
         sys.modules["wifi_config"] = wifi_config
@@ -268,7 +285,7 @@ def main():
         sys.modules["wifi_config"] = None       # "import wifi_config" -> ImportError, like a USB-only glove
 
     os.chdir(os.environ.get("FAKE_PICO_DIR") or tempfile.mkdtemp(prefix="fake-pico-"))   # calib.json goes here
-    with open(os.path.join(PICO, "main.py")) as f:
+    with open(os.path.join(PICO, "main.py"), encoding="utf-8") as f:
         code_text = f.read()
     exec(compile(code_text, "pico/main.py", "exec"), {"__name__": "__main__"})
 

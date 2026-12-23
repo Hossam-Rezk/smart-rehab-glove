@@ -4,11 +4,12 @@ import "./style.css";
 import { Glove, STATUS_TEXT } from "./glove.js";
 import { serialSupported, UNSUPPORTED_MESSAGE, SerialTransport } from "./transports/serial.js";
 import { normalizeCode, formatCode } from "./protocol.js";
-import { average, validate, zeroAt } from "./calibration.js";
+import { holdReading, isSteady, validate, zeroAt } from "./calibration.js";
 import { RepDetector } from "./ai/repDetector.js";
 import { RepModel } from "./ai/model.js";
 import { thumbTest } from "./thumb.js";
 import { Store } from "./db.js";
+import { scanNetworks, setupWifi, checkNetwork, signalText, pairLink, codeFromHash } from "./wifiSetup.js";
 
 const $ = (id) => document.getElementById(id);
 const STEPS = ["calibrate", "flex", "thumb", "summary"];
@@ -53,6 +54,7 @@ const LINK_TEXT = { usb: "USB cable", wifi: "Wi-Fi", demo: "demo" };
 
 function setBusy(busy) {
   ["usb-btn", "wifi-btn"].forEach((id) => ($(id).disabled = busy || (id === "usb-btn" && !serialSupported())));
+  $("wifi-setup-btn").disabled = busy || !serialSupported();
 }
 
 async function connect(link) {
@@ -60,7 +62,7 @@ async function connect(link) {
   if (link === "wifi") {
     code = normalizeCode($("pair-code").value);
     if (code.length !== 8) {
-      $("conn-message").textContent = "Type the 8-character pairing code shown by setup_pico.bat (for example ABCD-2345).";
+      $("conn-message").textContent = "Type the glove's 8-character pairing code (for example ABCD-2345). No code yet? Press \"Set up Wi-Fi\".";
       $("pair-code").focus();
       return;
     }
@@ -142,7 +144,118 @@ function updateDeviceInfo() {
   } else if (glove.link === "wifi") info = "Connected over Wi-Fi through the cloud relay.";
   else if (glove.link === "demo") info = "Demo mode: a pretend glove and patient.";
   $("link-info").innerHTML = info;
+  $("wifi-setup-btn2").hidden = glove.link !== "usb" || !dev;
+  $("wifi-setup-btn2").textContent = dev?.pair_code ? "Change Wi-Fi network" : "Set up Wi-Fi";
 }
+
+// ---------------------------------------------------------------- Wi-Fi setup (over the USB cable)
+const OTHER = "\u0000other"; // cannot be a real network name
+let wifiNets = [];
+let wifiRun = 0; // closing the window makes the running setup's answers irrelevant
+
+function wifiMessage(text, isError = false) {
+  $("wifi-msg").textContent = text;
+  $("wifi-msg").className = "wifi-msg" + (isError ? " error" : "");
+}
+
+function showNetworkFields() {
+  const other = $("wifi-net").value === OTHER;
+  const net = wifiNets.find((n) => n.ssid === $("wifi-net").value);
+  $("wifi-other").hidden = !other;
+  $("wifi-pass-row").hidden = !!net && !net.locked;
+}
+$("wifi-net").addEventListener("change", showNetworkFields);
+$("wifi-show").addEventListener("change", (e) => ($("wifi-pass").type = e.target.checked ? "text" : "password"));
+
+async function openWifiSetup() {
+  if (!(glove.connected && glove.link === "usb")) {
+    $("conn-message").textContent = "Plug the glove into this computer with the USB cable.";
+    await connect("usb");
+    if (!glove.connected || glove.link !== "usb") return;
+  }
+  await stopRunning();
+  const run = ++wifiRun;
+  $("wifi-form").hidden = false;
+  $("wifi-done").hidden = true;
+  $("wifi-pass").value = $("wifi-name").value = "";
+  $("wifi-show").checked = false;
+  $("wifi-pass").type = "password";
+  $("wifi-net").replaceChildren(new Option("Searching…", ""));
+  $("wifi-net").disabled = $("wifi-save").disabled = true;
+  $("wifi-other").hidden = true;
+  wifiMessage("The glove is looking for networks…");
+  $("wifi-dialog").showModal();
+  let problem = "";
+  wifiNets = [];
+  try {
+    wifiNets = await scanNetworks(glove);
+    if (!wifiNets.length) problem = "No network found. Type its name, or move closer to the router.";
+  } catch (e) {
+    problem = e.message;
+  }
+  if (run !== wifiRun) return;
+  $("wifi-net").replaceChildren(
+    ...wifiNets.map((n) => new Option(`${n.ssid} (${signalText(n.rssi)}${n.locked ? "" : ", no password"})`, n.ssid)),
+    new Option("Other network…", OTHER),
+  );
+  const current = wifiNets.find((n) => n.ssid === glove.device?.wifi_ssid);
+  if (current) $("wifi-net").value = current.ssid;
+  $("wifi-net").disabled = $("wifi-save").disabled = false;
+  showNetworkFields();
+  wifiMessage(problem, !!problem);
+}
+$("wifi-setup-btn").addEventListener("click", openWifiSetup);
+$("wifi-setup-btn2").addEventListener("click", openWifiSetup);
+
+$("wifi-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if ($("wifi-save").disabled) return;
+  const ssid = $("wifi-net").value === OTHER ? $("wifi-name").value.trim() : $("wifi-net").value;
+  const password = $("wifi-pass-row").hidden ? "" : $("wifi-pass").value;
+  const problem = checkNetwork(ssid, password);
+  if (problem) return wifiMessage(problem, true);
+  const run = wifiRun;
+  $("wifi-save").disabled = true;
+  wifiMessage("Sending to the glove…");
+  try {
+    const code = await setupWifi(glove, ssid, password, (stage) => {
+      if (run === wifiRun) wifiMessage(stage === "joining" ? `Joining "${ssid}"…` : "On the Wi-Fi. Reaching the website…");
+    });
+    localStorage.setItem("glove.pairCode", code);
+    $("pair-code").value = formatCode(code);
+    if (glove.device) Object.assign(glove.device, { pair_code: code, wifi_ssid: ssid });
+    updateDeviceInfo();
+    if (run !== wifiRun) return;
+    $("wifi-pass").value = "";
+    $("wifi-code").textContent = formatCode(code);
+    $("wifi-form").hidden = true;
+    $("wifi-done").hidden = false;
+    $("wifi-switch").focus();
+  } catch (error) {
+    if (run === wifiRun) wifiMessage(error.message, true);
+  } finally {
+    glove.expectPause(0);
+    if (run === wifiRun) $("wifi-save").disabled = false;
+  }
+});
+$("wifi-dialog").addEventListener("close", () => {
+  wifiRun++;
+  $("wifi-pass").value = "";
+});
+$("wifi-cancel").addEventListener("click", () => $("wifi-dialog").close());
+$("wifi-stay").addEventListener("click", () => $("wifi-dialog").close());
+$("wifi-switch").addEventListener("click", () => {
+  $("wifi-dialog").close();
+  connect("wifi");
+});
+$("wifi-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(pairLink(location.origin, normalizeCode($("wifi-code").textContent)));
+    toast("Link copied. Anyone with it can use this glove, so share it only with people you trust.");
+  } catch {
+    toast("Could not copy. Type the code on the other device instead.", true);
+  }
+});
 
 glove.addEventListener("latency", (e) => {
   const l = e.detail;
@@ -245,6 +358,7 @@ function draw() {
 
 // ---------------------------------------------------------------- step 1: calibration
 const pendingCal = { flat: null, bent: null };
+const pendingMoved = { flat: 0, bent: 0 };
 
 function captureRaw(ms) {
   return new Promise((resolve) => {
@@ -252,7 +366,7 @@ function captureRaw(ms) {
     setTimeout(() => {
       const samples = app.capture.samples;
       app.capture = null;
-      resolve(average(samples.slice(Math.floor(samples.length / 5)))); // skip the first 20 % (finger settling)
+      resolve(holdReading(samples.slice(Math.floor(samples.length / 5)))); // skip the first 20 % (finger settling)
     }, ms);
   });
 }
@@ -264,7 +378,7 @@ async function measure(which) {
   out.textContent = "Measuring… hold still";
   if (glove.link === "demo") glove.transport.hold = which === "bent" ? 100 : 0;
   await new Promise((r) => setTimeout(r, 300));
-  const value = await captureRaw(1200);
+  const { value, moved } = await captureRaw(1200);
   if (glove.link === "demo") glove.transport.hold = 0;
   btn.disabled = false;
   if (!Number.isFinite(value)) {
@@ -272,17 +386,20 @@ async function measure(which) {
     return toast("No sensor data yet. Is the glove connected?", true);
   }
   pendingCal[which] = value;
+  pendingMoved[which] = moved;
   out.textContent = "✓ " + value;
   const other = which === "flat" ? "bent" : "flat";
   if (pendingCal[other] === null) {
     $("cal-status").textContent = which === "flat" ? "Now bend the finger fully, hold it, and press \"Fully bent - measure\"." : "Now straighten the finger and press \"Straight - measure\".";
     return;
   }
-  const error = validate(pendingCal.flat, pendingCal.bent);
+  let error = validate(pendingCal.flat, pendingCal.bent);
+  if (!error && !isSteady(pendingMoved.flat, pendingMoved.bent, pendingCal.flat, pendingCal.bent))
+    error = "The reading was not steady. Hold each pose still and check for a loose wire.";
   if (error) {
-    $("cal-status").textContent = "Calibration failed: " + error + " Try again.";
-    pendingCal.bent = null;
-    $("cal-bent-value").textContent = "";
+    $("cal-status").textContent = "Calibration failed: " + error + " Measure both positions again.";
+    pendingCal.flat = pendingCal.bent = null;
+    $("cal-flat-value").textContent = $("cal-bent-value").textContent = "";
     return;
   }
   try {
@@ -319,7 +436,7 @@ $("flex-start").addEventListener("click", async () => {
     if (!model) throw new Error("The AI model could not be loaded. Reload the page.");
     await glove.command(`TARGET ${app.flex.target}`);
     // Set 0 % = the finger as it is now (straight), so sensor drift never shows as a bend.
-    const raw = await captureRaw(400);
+    const { value: raw } = await captureRaw(400);
     const { cal, warning } = zeroAt(raw, glove.cal);
     if (warning) toast(warning, true);
     else await glove.setZero(cal);
@@ -571,11 +688,19 @@ async function init() {
   renderDots();
   goToStep("calibrate");
   loadTutorials();
+  // A shared link (…/#pair=ABCD2345) fills in the code. Remove it from the address bar.
+  const shared = normalizeCode(codeFromHash(location.hash));
+  if (shared.length === 8) {
+    localStorage.setItem("glove.pairCode", shared);
+    history.replaceState(null, "", location.pathname);
+    $("conn-message").textContent = "The glove's code is filled in. Switch the glove on and press Connect under Wi-Fi.";
+  }
   const code = localStorage.getItem("glove.pairCode");
   if (code) $("pair-code").value = formatCode(code);
   if (!serialSupported()) {
     $("usb-note").textContent = UNSUPPORTED_MESSAGE;
     $("usb-note").className = "option-note warn";
+    $("wifi-note").textContent = "Setting up a new network needs Chrome or Edge on a computer, once. Connecting works here.";
   } else {
     const known = await SerialTransport.knownGlove();
     $("usb-note").textContent = known ? "This computer already knows your glove: one click connects." : "";

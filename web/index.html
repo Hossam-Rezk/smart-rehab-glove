@@ -34,10 +34,11 @@
       </div>
       <div class="option" id="opt-wifi">
         <h2>Wi-Fi</h2>
-        <p>Switch the glove on (it must have joined your Wi-Fi in <code>setup_pico.bat</code>), type its pairing code, then press Connect.</p>
+        <p>No cable needed. Switch the glove on, then press Connect.</p>
         <label for="pair-code">Pairing code</label>
         <input id="pair-code" autocomplete="off" spellcheck="false" placeholder="ABCD-2345" maxlength="9">
         <button id="wifi-btn" class="btn big">Connect</button>
+        <p>First time, or a new network? <button id="wifi-setup-btn" class="link-btn" type="button">Set up Wi-Fi</button></p>
         <p class="option-note" id="wifi-note"></p>
       </div>
     </div>
@@ -72,6 +73,7 @@
         </div>
       </div>
       <p class="link-info" id="link-info"></p>
+      <button id="wifi-setup-btn2" class="btn secondary small" type="button" hidden>Set up Wi-Fi</button>
       <div class="actions">
         <button class="btn big secondary next-btn" data-next="flex">Next &rarr;</button>
       </div>
@@ -137,6 +139,41 @@
 
   <p class="disclaimer">This tool supports rehabilitation exercises. It does not replace advice from a doctor or physiotherapist. Stop if you feel pain.</p>
 </main>
+
+<!-- Wi-Fi setup: network + password go to the glove over the USB cable -->
+<dialog id="wifi-dialog" aria-labelledby="wifi-title">
+  <form id="wifi-form" method="dialog">
+    <h2 id="wifi-title">Set up Wi-Fi</h2>
+    <p class="lead">Choose the Wi-Fi the glove should use. You do this once per network.</p>
+    <label for="wifi-net">Network (2.4 GHz)</label>
+    <select id="wifi-net"></select>
+    <div id="wifi-other" hidden>
+      <label for="wifi-name">Network name</label>
+      <input id="wifi-name" autocomplete="off" spellcheck="false" maxlength="32">
+    </div>
+    <div id="wifi-pass-row">
+      <label for="wifi-pass">Password</label>
+      <input id="wifi-pass" type="password" autocomplete="off" maxlength="63">
+      <label class="check"><input id="wifi-show" type="checkbox"> Show password</label>
+    </div>
+    <p class="wifi-msg" id="wifi-msg" role="status" aria-live="polite"></p>
+    <div class="actions">
+      <button type="button" class="btn secondary" id="wifi-cancel">Cancel</button>
+      <button type="submit" class="btn" id="wifi-save">Connect glove to Wi-Fi</button>
+    </div>
+  </form>
+  <div id="wifi-done" hidden>
+    <h2>The glove is on Wi-Fi</h2>
+    <p>From now on, press Connect under "Wi-Fi". This browser remembers the code.</p>
+    <p class="pair-big" id="wifi-code"></p>
+    <p class="lead">For a phone or another computer, type this code there or open the copied link.</p>
+    <div class="actions">
+      <button type="button" class="btn secondary" id="wifi-copy">Copy link</button>
+      <button type="button" class="btn secondary" id="wifi-stay">Stay on USB</button>
+      <button type="button" class="btn" id="wifi-switch">Use Wi-Fi now</button>
+    </div>
+  </div>
+</dialog>
 
 <div id="toast" class="toast" role="alert"></div>
 
