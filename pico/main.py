@@ -51,7 +51,7 @@ try:
 except ImportError:
     wifi_config = None
 
-FIRMWARE_VERSION = "4.1"
+FIRMWARE_VERSION = "4.2"
 CALIB_FILE = "calib.json"
 WIFI_FILE = "wifi.json"                 # network chosen on the website
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O or 1/I mix-ups

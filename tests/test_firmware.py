@@ -72,7 +72,7 @@ def glove(tmp_path):
 
 def test_hello_and_stream_rate(glove):
     hello = glove.wait(lambda m: m.get("type") == "hello")
-    assert hello["firmware"] == "4.1" and hello["rate_hz"] == 100 and hello["calibrated"] is False
+    assert hello["firmware"] == "4.2" and hello["rate_hz"] == 100 and hello["calibrated"] is False
     t = time.monotonic()
     time.sleep(1.0)
     samples = glove.since(t, "d")

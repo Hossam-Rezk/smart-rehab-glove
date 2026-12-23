@@ -48,7 +48,7 @@ def _would_block(error):
     # MicroPython: OSError EAGAIN (11) or ETIMEDOUT (110).
     if isinstance(error, (getattr(ssl, "SSLWantReadError", ()), getattr(ssl, "SSLWantWriteError", ()))):
         return True
-    if isinstance(error, BlockingIOError):
+    if not MICROPYTHON and isinstance(error, BlockingIOError):   # MicroPython has no such name
         return True
     return bool(error.args) and error.args[0] in (11, 110, -11, 116)
 
@@ -87,9 +87,11 @@ class Relay:
                        "Sec-WebSocket-Key: cmVoYWJnbG92ZXJlbGF5MQ==\r\nSec-WebSocket-Version: 13\r\n"
                        "User-Agent: rehab-glove\r\n\r\n").format(path, self.host)
             self._write_all(sock, request.encode())
+            # One byte at a time: on MicroPython read(n) waits until all n bytes
+            # are there, so a bigger read hangs at the end of the server's reply.
             head = b""
-            while b"\r\n\r\n" not in head:
-                chunk = sock.read(256) if hasattr(sock, "read") else sock.recv(256)
+            while not head.endswith(b"\r\n\r\n"):
+                chunk = sock.read(1) if hasattr(sock, "read") else sock.recv(1)
                 if not chunk:
                     raise OSError("closed during handshake")
                 head += chunk
@@ -98,7 +100,7 @@ class Relay:
             status = head.split(b"\r\n", 1)[0]
             if b" 101 " not in status + b" ":
                 raise OSError("relay refused: " + status.decode())
-            self._buf = head.split(b"\r\n\r\n", 1)[1]
+            self._buf = b""
             self.sock = sock
             self._push("phx_join", {"config": {"broadcast": {"self": False, "ack": False},
                                                "presence": {"key": ""}, "private": False}})
