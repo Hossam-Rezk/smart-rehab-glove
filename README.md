@@ -184,7 +184,8 @@ variables must be set (both are public values, protected by RLS). Until the
 Vercel account is linked to GitHub, production is deployed with
 [`deploy/vercel-bootstrap/`](deploy/vercel-bootstrap): its build downloads a pinned commit of this
 public repo, runs the tests and builds it. To ship a new version, update `SHA=`
-in `build.sh` and redeploy those two files. Once Vercel is linked to GitHub,
+in `build.sh` and redeploy those two files as `web/build.sh` and
+`web/vercel.json` (the project's root directory is `web/`). Once Vercel is linked to GitHub,
 pushes deploy automatically and the bootstrap is no longer needed.
 
 ---
