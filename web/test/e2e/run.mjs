@@ -78,6 +78,15 @@ const FAKE_SERIAL = `
   } });
 })();`;
 
+// Counts the small beep notes and the tones really started by the page.
+const COUNT_BEEPS = `
+window.__beeps = { notes: {}, tones: 0 };
+const start = OscillatorNode.prototype.start;
+OscillatorNode.prototype.start = function (...a) { window.__beeps.tones++; return start.apply(this, a); };
+document.addEventListener("DOMContentLoaded", () => new MutationObserver((list) => {
+  for (const m of list) for (const n of m.addedNodes) window.__beeps.notes[n.data] = (window.__beeps.notes[n.data] || 0) + 1;
+}).observe(document.querySelector("#beep-note"), { childList: true }));`;
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The "Set up Wi-Fi" window: a wrong password first, then the right one, then over to Wi-Fi.
@@ -128,6 +137,7 @@ async function main() {
     await sleep(4000); // let the virtual glove join the relay
   }
 
+  await page.addInitScript(COUNT_BEEPS);
   await page.goto(URL_);
   log("page loaded: " + (await page.title()));
   await page.screenshot({ path: join(SHOTS, `${LINK}-0-connect.png`) });
@@ -189,6 +199,13 @@ async function main() {
     return { samples: a.length, median_ms: q(0.5), p95_ms: q(0.95), max_ms: q(1), rtt_ms: Math.round(g.latency.rtt), touch_ms: g.latency.touchAge === null ? null : Math.round(g.latency.touchAge) };
   });
   log("latency: " + JSON.stringify(report.latency));
+
+  report.beeps = await page.evaluate(() => window.__beeps);
+  log("beeps: " + JSON.stringify(report.beeps));
+  const { notes, tones } = report.beeps;
+  const tonesDue = Object.entries(notes).reduce((sum, [text, n]) => sum + n * (text.includes("Target") ? 2 : 1), 0);
+  if (!notes["\u266a Glove connected"] || !(notes["\u266a Target reached"] >= (LINK === "demo" ? 1 : 3)) || !(notes["\u266a Touch now!"] >= 3) || !notes["\u266a Touch detected"] || tones !== tonesDue)
+    report.errors.push(`missing beeps: ${tones} tones, ${tonesDue} expected`);
 
   // stream rate
   report.sample_rate_hz = await page.evaluate(() => new Promise((res) => {

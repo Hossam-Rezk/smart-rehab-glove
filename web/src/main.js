@@ -8,6 +8,7 @@ import { holdReading, isSteady, validate, zeroAt } from "./calibration.js";
 import { RepDetector } from "./ai/repDetector.js";
 import { RepModel } from "./ai/model.js";
 import { thumbTest } from "./thumb.js";
+import { Beeper, TargetTrigger } from "./beeper.js";
 import { Store } from "./db.js";
 import { scanNetworks, setupWifi, checkNetwork, signalText, pairLink, codeFromHash } from "./wifiSetup.js";
 
@@ -43,6 +44,29 @@ function toast(message, isError = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (el.className = "toast"), isError ? 6000 : 3000);
 }
+
+// ---------------------------------------------------------------- beeps (the glove's buzzer, on this computer)
+let beepTimer = null;
+const beeper = new Beeper((text) => {
+  const el = $("beep-note");
+  el.textContent = "\u266a " + text;
+  el.classList.add("show");
+  clearTimeout(beepTimer);
+  beepTimer = setTimeout(() => el.classList.remove("show"), 1200);
+}, localStorage.getItem("glove.sound") === "off");
+const targetTrigger = new TargetTrigger();
+["pointerdown", "keydown"].forEach((type) => document.addEventListener(type, () => beeper.unlock(), { capture: true }));
+
+function showSoundState() {
+  $("sound-btn").textContent = beeper.muted ? "Sound off" : "Sound on";
+  $("sound-btn").setAttribute("aria-pressed", String(!beeper.muted));
+}
+$("sound-btn").addEventListener("click", () => {
+  beeper.muted = !beeper.muted;
+  localStorage.setItem("glove.sound", beeper.muted ? "off" : "on");
+  showSoundState();
+});
+showSoundState();
 
 const avg = (values) => {
   const list = values.filter((v) => v !== null && v !== undefined);
@@ -110,6 +134,7 @@ glove.addEventListener("status", (e) => {
   $("disconnect-btn").hidden = !active;
   $("latency").hidden = !active;
   if (status === "connecting") $("conn-message").textContent = message;
+  if (on) beeper.play("connected");
   if (status === "lost") toast(message, true);
   if (status === "connected" && message === "Connected again.") toast("Connected again.");
   if (status === "idle" && message && message !== "Disconnected.") $("conn-message").textContent = message;
@@ -316,6 +341,7 @@ glove.addEventListener("sample", (e) => {
   if (app.capture) app.capture.samples.push(s.raw);
   if (app.flex.running) {
     store.addReading(s, "flex");
+    if (targetTrigger.update(s.bend, app.flex.target)) beeper.play("target");
     const rep = detector.add(s.t, s.bend);
     if (rep) onRep(rep);
   } else if (app.thumb.running) store.addReading(s, "thumb");
@@ -323,7 +349,8 @@ glove.addEventListener("sample", (e) => {
   drawPending = true;
   requestAnimationFrame(draw); // draw only the newest sample, once per frame
 });
-glove.addEventListener("touch", () => {
+glove.addEventListener("touch", (e) => {
+  if (e.detail.k && !app.flex.running) beeper.play("touch");
   if (!drawPending) {
     drawPending = true;
     requestAnimationFrame(draw);
@@ -447,6 +474,7 @@ $("flex-start").addEventListener("click", async () => {
     return toast(error.message, true);
   }
   detector.reset();
+  targetTrigger.reset();
   app.flex.reps = [];
   app.flex.running = true;
   store.ensureSession();
@@ -547,7 +575,7 @@ function onThumb(stage, trial, extra = {}) {
     case "open_hand": setPrompt("Let go", "Take the thumb off the fingers to begin", "early", "open"); break;
     case "wait": setPrompt("Wait…", "Do not touch yet. Watch for green", "waiting", "wait"); break;
     case "early": setPrompt("Too early!", "Let go and wait for green", "early", "wait"); break;
-    case "cue": setPrompt("TOUCH NOW!", "Thumb to a fingertip", "cue", "touch"); break;
+    case "cue": beeper.play("cue"); setPrompt("TOUCH NOW!", "Thumb to a fingertip", "cue", "touch"); break;
     case "touched": setPrompt(`${extra.reaction_ms} ms`, reactionWord(extra.reaction_ms) + " Now let go", "hit", "release"); break;
     case "result": {
       const t = { trial, ...extra };

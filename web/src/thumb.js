@@ -1,6 +1,7 @@
 // Thumb Touch reaction test (port of run_thumb_test in the old server).
-// Times come from the glove's own clock (cue beep -> pad touched), so USB
-// or Wi-Fi delays are never counted as the patient's reaction time.
+// The "touch now" signal is the green circle and the beep of this computer. Its
+// moment is converted to the glove's own clock, which also times the touch, so
+// USB or Wi-Fi delays are never counted as the patient's reaction time.
 
 export function thumbTest(glove, trials, tell) {
   let cancelled = false;
@@ -59,11 +60,10 @@ export function thumbTest(glove, trials, tell) {
       tell("cue", trial);
       try {
         const ack = await glove.command("CUE", { tries: 3 });
-        cueT = glove._unwrap(ack.t);
+        cueT = glove._offset !== null ? sentAt - glove._offset : glove._unwrap(ack.t);
       } catch {
-        // no ack: estimate the cue time on the glove clock from our own clock
         if (glove._offset !== null) {
-          cueT = sentAt + (glove.latency.rtt || 0) / 2 - glove._offset;
+          cueT = sentAt - glove._offset;
           approx = true;
         }
       }

@@ -85,8 +85,9 @@ creates it during the Wi-Fi setup and keeps it when the network changes.
   when idle), and touch changes are sent at once. Wi-Fi data only flows while
   a website is connected, to save the free Realtime quota (2 M messages/month,
   about 15 hours of live exercise).
-- Thumb reaction times use the glove's own clock (cue beep → touch, timed
-  from the first edge), so link delays are never counted as reaction time.
+- Thumb reaction times run from the "touch now" signal on the website (green + beep)
+  to the first edge of the touch, both on the glove's clock, so link delays are never
+  counted as reaction time.
 - The header shows the live **Delay** (glove → screen, median) and the round
   trip in its tooltip, measured with `PING`/`pong` and the glove's timestamps.
 
@@ -148,6 +149,9 @@ are from the older local-server version: this README is the current guide.
 Glove feedback: **purple** = not calibrated yet. Finger Bend: red → yellow →
 green as the bend passes the target, double beep at the target. Thumb Touch:
 blue while waiting, beep + cyan flash = "touch now!", white flash = touch detected.
+
+The website plays the same beeps through the computer, with a small note in the
+corner (*Sound on / off* is at the top of the page), so the glove works without a buzzer.
 
 ---
 

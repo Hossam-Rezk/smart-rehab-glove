@@ -16,6 +16,7 @@
     <span id="conn-pill" class="pill" role="status" aria-live="polite">Not connected</span>
     <span id="latency" class="latency" title="Delay from the glove to this screen" hidden></span>
     <span id="save-state" class="save-state" hidden></span>
+    <button id="sound-btn" class="link-btn" type="button" title="Beeps from this computer">Sound on</button>
     <button id="disconnect-btn" class="btn secondary" hidden>Disconnect</button>
   </div>
 </header>
@@ -109,7 +110,7 @@
       <ol class="thumb-guide" id="thumb-guide">
         <li data-phase="open"><span class="num">1</span><div><b>Open your hand</b><small>Thumb away from the fingers. The glove light is blue.</small></div></li>
         <li data-phase="wait"><span class="num">2</span><div><b>Wait for GREEN</b><small>Do not touch yet. The wait is random.</small></div></li>
-        <li data-phase="touch"><span class="num">3</span><div><b>Touch fast!</b><small>When the circle turns green and the glove beeps, press the thumb pad to a fingertip.</small></div></li>
+        <li data-phase="touch"><span class="num">3</span><div><b>Touch fast!</b><small>When the circle turns green and you hear the beep, press the thumb pad to a fingertip.</small></div></li>
         <li data-phase="release"><span class="num">4</span><div><b>Let go</b><small>Open the hand again for the next try.</small></div></li>
       </ol>
       <div id="thumb-prompt" class="prompt"><span class="prompt-title">Press Start</span><span class="prompt-sub">10 tries, about 1 minute</span></div>
@@ -137,6 +138,7 @@
     </div>
   </div>
 
+  <div id="beep-note" class="beep-note" aria-hidden="true"></div>
   <p class="disclaimer">This tool supports rehabilitation exercises. It does not replace advice from a doctor or physiotherapist. Stop if you feel pain.</p>
 </main>
 
